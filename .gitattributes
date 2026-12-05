@@ -1,0 +1,4 @@
+# Keep GitHub Languages focused on source code (TypeScript) rather than stylesheets, entry markup, and container definitions.
+*.css linguist-detectable=false
+*.html linguist-detectable=false
+Dockerfile linguist-detectable=false
