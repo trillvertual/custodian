@@ -6,7 +6,7 @@
 
 - Сервер `apps/server/src/app.ts` разделён на независимые модули (`http.ts` и `routes/{auth,members,records,rotation}.ts`) без циклических импортов; общие блокировки хранилища и запись версий записей вынесены в единые хелперы.
 - Крупные модули интерфейса (`App.tsx`, `auth.tsx`, `members.tsx`, `record-detail.tsx`, `record-editor.tsx`, `store.tsx`) декомпозированы на специализированные компоненты и чистые модули (`record-meta.ts`, `vault-records.ts`, `rotation.ts`) с сохранением криптографических протоколов и внешнего вида.
-- Включены обновления Dependabot (#61–#63, #65–#68): CodeQL Action 4.39.5, `lucide-react` 1.83.0, `@playwright/test` 1.65.2, `@types/node` 22.20.7, `@simplewebauthn/server` 14.1.0, `eslint` 10.16.0, `typescript-eslint` 8.74.0 и `minimatch` 11.0.10; устранены уязвимости `glob` (`^14.0.7`) и `cross-spawn` (`^7.1.2` в `tools/lint`). В `.github/dependabot.yml` исключена несовместимая с Node 22 ветка `@zxing/browser >= 0.2.0` (PR #64).
+- Включены обновления Dependabot (#61–#63, #65–#68): CodeQL Action 4.39.5, `lucide-react` 1.88.0, `@playwright/test` 1.65.2, `@types/node` 22.20.7, `@simplewebauthn/server` 14.1.0, `eslint` 10.16.0, `typescript-eslint` 8.74.0 и `minimatch` 11.0.10; устранены уязвимости `glob` (`^14.0.7`) и `cross-spawn` (`^7.1.2` в `tools/lint`). В `.github/dependabot.yml` исключена несовместимая с Node 22 ветка `@zxing/browser >= 0.2.0` (PR #64).
 
 ## [0.5.6] - 2026-11-24
 

@@ -28,6 +28,18 @@ for (const dir of [
     root.version,
     `${dir} lock mismatch`,
   );
+const nestedRuntimePackages = Object.entries(lock.packages)
+  .filter(
+    ([path, meta]) =>
+      /^(apps\/server|packages\/(core|rescue))\/node_modules\//.test(path) &&
+      !(meta as { dev?: boolean }).dev,
+  )
+  .map(([path]) => path);
+assert.deepEqual(
+  nestedRuntimePackages,
+  [],
+  `Runtime dependencies must be hoisted to root node_modules for Docker runtime: ${nestedRuntimePackages.join(", ")}`,
+);
 assert.equal(root.private, true);
 if (process.env.RELEASE_TAG)
   assert.equal(
