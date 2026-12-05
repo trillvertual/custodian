@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- Скрипты и конфигурация изолированного линтера (`tools/lint/{run,verify,eslint.config}.ts`) переведены на нативный TypeScript (Node 22); добавлен `.gitattributes`, чтобы GitHub Languages отражал исходный код (100% TypeScript) без стилей, входного HTML и Dockerfile.
+
 ## [0.5.7] - 2026-12-05
 
 - Сервер `apps/server/src/app.ts` разделён на независимые модули (`http.ts` и `routes/{auth,members,records,rotation}.ts`) без циклических импортов; общие блокировки хранилища и запись версий записей вынесены в единые хелперы.

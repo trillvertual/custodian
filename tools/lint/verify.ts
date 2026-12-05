@@ -53,15 +53,17 @@ try {
   );
   const appTs = join(root, "node_modules", "typescript", "package.json");
   assert.notEqual(await realpath(localTs), await realpath(appTs));
-  const parser = require("typescript-eslint/package.json");
+  const parser = require("typescript-eslint/package.json") as {
+    peerDependencies: { typescript: string };
+  };
   assert.ok(
     semver.satisfies(ts.version, parser.peerDependencies.typescript),
     "The isolated compiler must be supported by typescript-eslint",
   );
-  const app = JSON.parse(await readFile(appTs, "utf8"));
+  const app = JSON.parse(await readFile(appTs, "utf8")) as { version: string };
   assert.match(app.version, /^7\./);
-  const unsafe = join(directory, "unsafe.tsx"),
-    safe = join(directory, "safe.ts");
+  const unsafe = join(directory, "unsafe.tsx");
+  const safe = join(directory, "safe.ts");
   await writeFile(
     unsafe,
     `import { useState } from "react";
@@ -81,7 +83,8 @@ export async function checked() { return await task(); }
   );
   const eslint = new ESLint({
     cwd: root,
-    overrideConfigFile: join(root, "tools/lint/eslint.config.mjs"),
+    flags: ["unstable_native_nodejs_ts_config"],
+    overrideConfigFile: join(root, "tools/lint/eslint.config.ts"),
   });
   const results = await eslint.lintFiles([unsafe, safe]);
   const bad = results.find((result) => result.filePath === unsafe);

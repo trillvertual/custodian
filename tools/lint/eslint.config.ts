@@ -13,6 +13,7 @@ export default [
       ".impeccable/**",
       "test-results/**",
       "playwright-report/**",
+      "tools/lint/**",
     ],
   },
   {

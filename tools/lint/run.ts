@@ -15,8 +15,10 @@ const result = spawnSync(
   process.execPath,
   [
     cli,
+    "--flag",
+    "unstable_native_nodejs_ts_config",
     "--config",
-    "tools/lint/eslint.config.mjs",
+    "tools/lint/eslint.config.ts",
     "--max-warnings=0",
     ...(process.argv.length > 2 ? process.argv.slice(2) : ["."]),
   ],

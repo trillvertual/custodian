@@ -27,9 +27,9 @@
     "release:package": "tsx scripts/package-release.ts",
     "test:container": "tsx scripts/container-smoke.ts",
     "secrets:check": "tsx scripts/secret-scan.ts",
-    "lint": "node tools/lint/run.mjs",
+    "lint": "node tools/lint/run.ts",
     "lint:install": "npm ci --prefix tools/lint",
-    "lint:verify": "node tools/lint/verify.mjs",
+    "lint:verify": "node tools/lint/verify.ts",
     "release:verify": "tsx scripts/verify-public-release.ts"
   },
   "devDependencies": {
