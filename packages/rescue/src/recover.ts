@@ -7,7 +7,11 @@ import {
 } from "../../core/src/index.ts";
 import { config } from "../../../apps/server/src/config.ts";
 import { passwordHash } from "../../../apps/server/src/security.ts";
-import { transaction, type Database } from "../../../apps/server/src/db.ts";
+import {
+  lockVault,
+  transaction,
+  type Database,
+} from "../../../apps/server/src/db.ts";
 export async function recoverOwner(
   db: Database,
   { rescueCode, password }: { rescueCode: string; password: string },
@@ -15,7 +19,7 @@ export async function recoverOwner(
   if (password.length < 14 || password.length > 256)
     throw new Error("Login password must contain 14 to 256 characters.");
   return transaction(db, async (c) => {
-    await c.query("SELECT pg_advisory_xact_lock(7364292)");
+    await lockVault(c);
     const vault = (await c.query("SELECT * FROM vaults FOR UPDATE")).rows[0],
       owner = (
         await c.query("SELECT * FROM users WHERE role='owner' FOR UPDATE")

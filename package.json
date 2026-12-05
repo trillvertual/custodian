@@ -35,11 +35,11 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",
     "@electric-sql/pglite": "^0.5.16",
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.13",
     "@types/jsdom": "^30.0.0",
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.7",
     "@types/papaparse": "^5.5.2",
     "@types/qrcode": "^1.5.6",
     "concurrently": "^10.0.7",
@@ -62,7 +62,7 @@
   },
   "overrides": {
     "@fastify/static": {
-      "glob": "^14.0.2"
+      "glob": "^14.0.7"
     }
   }
 }

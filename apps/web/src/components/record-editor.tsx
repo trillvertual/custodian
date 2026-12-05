@@ -1,43 +1,44 @@
-import { Form } from "./ui/form";
-import { useRef, useState, useMemo, type FormEvent } from "react";
-import { Plus, Trash2, RefreshCw, QrCode } from "lucide-react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { QrCode, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
 import {
-  type DraftBody,
-  recordSchema,
   generatePassword,
   normalizeTotp,
-  type VaultRecord,
+  recordSchema,
   type DecryptedRecord,
+  type DraftBody,
+  type VaultRecord,
 } from "../../../../packages/core/src/index.ts";
-import type { VaultStore } from "../lib/store";
 import { ApiError } from "../lib/api";
-import { useDraft } from "../lib/use-draft";
-import { TotpQr } from "./qr-totp";
-import { toast } from "sonner";
-import { Button } from "./ui/button";
-import { Dialog } from "./ui/dialog";
-import { ChoicePicker } from "./ui/choice-picker";
-import { Checkbox } from "./ui/checkbox";
-import { Input } from "./ui/input";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "./ui/select";
-import { Field, PasswordField, Submit, ErrorMessage } from "./forms";
+import { recordTypeLabels } from "../lib/record-meta";
 import {
   blankRecord,
   recordFromTemplate,
   recordTemplates,
 } from "../lib/record-presets";
-export const typeLabels = {
-  login: "Логин и пароль",
-  token: "API-токен",
-  ssh: "SSH-ключ",
-  note: "Заметка",
-};
+import type { VaultStore } from "../lib/store";
+import { useDraft } from "../lib/use-draft";
+import { ErrorMessage, Field, PasswordField, Submit } from "./forms";
+import { TotpQr } from "./qr-totp";
+import {
+  CustomFieldsSection,
+  DiscardDraftDialog,
+  TemplateConfirmDialog,
+} from "./record-editor-parts";
+import { Button } from "./ui/button";
+import { ChoicePicker } from "./ui/choice-picker";
+import { Dialog } from "./ui/dialog";
+import { Form } from "./ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "./ui/select";
+
+export { recordTypeLabels as typeLabels } from "../lib/record-meta";
+
 export function RecordEditor({
   store,
   record,
@@ -61,28 +62,29 @@ export function RecordEditor({
 }) {
   const [baseRecord] = useState(() => record);
   const [data, setData] = useState<VaultRecord>(
-      draftData
-        ? structuredClone(draftData.data)
-        : record
-          ? structuredClone(record.data)
-          : initialData
-            ? structuredClone(initialData)
-            : blankRecord(),
-    ),
-    [totpInput, setTotpInput] = useState(
-      draftData?.totpInput ?? record?.data.totp?.secret ?? "",
-    ),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [discard, setDiscard] = useState(false),
-    [dirty, setDirty] = useState(false);
-  const [templateId, setTemplateId] = useState("blank"),
-    [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
+    draftData
+      ? structuredClone(draftData.data)
+      : record
+        ? structuredClone(record.data)
+        : initialData
+          ? structuredClone(initialData)
+          : blankRecord(),
+  );
+  const [totpInput, setTotpInput] = useState(
+    draftData?.totpInput ?? record?.data.totp?.secret ?? "",
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [discard, setDiscard] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [templateId, setTemplateId] = useState("blank");
+  const [pendingTemplate, setPendingTemplate] = useState<string | null>(null);
   const saving = useRef(false);
   const operation = useRef<ReturnType<VaultStore["prepareBatch"]> | null>(null);
   const [pendingSave, setPendingSave] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [draftId] = useState(() => restoredDraftId ?? crypto.randomUUID());
+
   const draftBody = useMemo<DraftBody>(
     () => ({
       v: 1,
@@ -96,6 +98,7 @@ export function RecordEditor({
     [data, totpInput, baseRecord, pendingSave, store.session!.user.epoch],
   );
   const draft = useDraft(store, draftId, draftBody, dirty || !!draftData);
+
   async function closeWithDraft(keep: boolean) {
     if (saving.current) return;
     saving.current = true;
@@ -120,12 +123,15 @@ export function RecordEditor({
       setBusy(false);
     }
   }
+
   function change<K extends keyof VaultRecord>(name: K, value: VaultRecord[K]) {
     if (saving.current || operation.current) return;
     setData((d) => ({ ...d, [name]: value }));
     setDirty(true);
   }
+
   const close = () => (dirty ? setDiscard(true) : onClose());
+
   function applyTemplate(id: string) {
     if (saving.current || operation.current) return;
     setData(recordFromTemplate(id));
@@ -135,6 +141,7 @@ export function RecordEditor({
     setDirty(false);
     setError("");
   }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (saving.current) return;
@@ -191,13 +198,14 @@ export function RecordEditor({
       setBusy(false);
     }
   }
+
   return (
     <>
       <Dialog
         open={open}
         onExitComplete={onExitComplete}
-        onOpenChange={(open) => {
-          if (!open && !saving.current) close();
+        onOpenChange={(next) => {
+          if (!next && !saving.current) close();
         }}
         title={record ? "Редактировать запись" : "Новая запись"}
         description="Все поля шифруются на вашем устройстве."
@@ -271,11 +279,13 @@ export function RecordEditor({
                       align="start"
                       sideOffset={4}
                     >
-                      {Object.entries(typeLabels).map(([value, label]) => (
-                        <SelectItem key={value} value={value}>
-                          {label}
-                        </SelectItem>
-                      ))}
+                      {Object.entries(recordTypeLabels).map(
+                        ([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ),
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
@@ -390,88 +400,10 @@ export function RecordEditor({
                 <QrCode size={16} />
                 Сканировать QR для 2FA
               </Button>
-              <div className="custom-fields-heading">
-                <h3>Дополнительные поля</h3>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={data.fields.length >= 30}
-                  onClick={() =>
-                    change("fields", [
-                      ...data.fields,
-                      { name: "", value: "", secret: true },
-                    ])
-                  }
-                >
-                  <Plus size={14} />
-                  Добавить
-                </Button>
-              </div>
-              {data.fields.map((field, index) => (
-                <div className="custom-field" key={index}>
-                  <Input
-                    aria-label={`Название поля ${index + 1}`}
-                    placeholder="Название"
-                    value={field.name}
-                    maxLength={100}
-                    required
-                    onChange={(e) =>
-                      change(
-                        "fields",
-                        data.fields.map((f, i) =>
-                          i === index ? { ...f, name: e.target.value } : f,
-                        ),
-                      )
-                    }
-                  />
-                  <Input
-                    aria-label={`Значение поля ${index + 1}`}
-                    placeholder="Значение"
-                    type={field.secret ? "password" : "text"}
-                    value={field.value}
-                    maxLength={20000}
-                    onChange={(e) =>
-                      change(
-                        "fields",
-                        data.fields.map((f, i) =>
-                          i === index ? { ...f, value: e.target.value } : f,
-                        ),
-                      )
-                    }
-                  />
-                  <label className="check-label">
-                    <Checkbox
-                      checked={field.secret}
-                      onCheckedChange={(checked) =>
-                        change(
-                          "fields",
-                          data.fields.map((f, i) =>
-                            i === index
-                              ? { ...f, secret: checked === true }
-                              : f,
-                          ),
-                        )
-                      }
-                    />
-                    Секрет
-                  </label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Удалить поле"
-                    onClick={() =>
-                      change(
-                        "fields",
-                        data.fields.filter((_, i) => i !== index),
-                      )
-                    }
-                  >
-                    <Trash2 size={15} />
-                  </Button>
-                </div>
-              ))}
+              <CustomFieldsSection
+                fields={data.fields}
+                onChange={(next) => change("fields", next)}
+              />
               <ErrorMessage error={error} />
             </fieldset>
           </div>
@@ -522,49 +454,20 @@ export function RecordEditor({
           if (!data.title && issuer) change("title", issuer);
         }}
       />
-      <Dialog
+      <TemplateConfirmDialog
         open={pendingTemplate !== null}
-        onOpenChange={(next) => {
-          if (!next) setPendingTemplate(null);
+        onCancel={() => setPendingTemplate(null)}
+        onConfirm={() => {
+          if (pendingTemplate) applyTemplate(pendingTemplate);
         }}
-        title="Применить другой шаблон?"
-        description="Введённые поля будут заменены полями выбранного шаблона."
-      >
-        <div className="dialog-actions">
-          <Button variant="outline" onClick={() => setPendingTemplate(null)}>
-            Оставить поля
-          </Button>
-          <Button
-            onClick={() => {
-              if (pendingTemplate) applyTemplate(pendingTemplate);
-            }}
-          >
-            Применить шаблон
-          </Button>
-        </div>
-      </Dialog>
-      <Dialog
+      />
+      <DiscardDraftDialog
         open={discard}
+        busy={busy}
         onOpenChange={setDiscard}
-        title="Закрыть без сохранения?"
-        description="Можно сохранить зашифрованный черновик на этом устройстве или удалить его."
-      >
-        <div className="dialog-actions">
-          <Button variant="outline" onClick={() => setDiscard(false)}>
-            Продолжить редактирование
-          </Button>
-          <Button
-            variant="destructive"
-            disabled={busy}
-            onClick={() => void closeWithDraft(false)}
-          >
-            Не сохранять
-          </Button>
-          <Button disabled={busy} onClick={() => void closeWithDraft(true)}>
-            Сохранить черновик и закрыть
-          </Button>
-        </div>
-      </Dialog>
+        onCloseWithoutDraft={() => void closeWithDraft(false)}
+        onCloseWithDraft={() => void closeWithDraft(true)}
+      />
     </>
   );
 }

@@ -1,18 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  batchSchema,
-  batchResultSchema,
-  batchLimit,
-  batchByteLimit,
-  type RecordBatch,
-  type BatchResult,
   ready,
   deriveLoginSecret,
   wrapPassword,
   erase,
   unlockPassword,
   openVaultKey,
-  decryptJson,
   recordSchema,
   recordContext,
   unlockPasskey,
@@ -25,6 +18,12 @@ import {
 } from "../../../../packages/core/src/index.ts";
 import { api, setCsrf, ApiError } from "./api.ts";
 import { rememberBrowser, openTrustedBrowser } from "./trusted-browser";
+import {
+  buildRecordBatch,
+  decryptStoredRecords,
+  verifyBatchResult,
+  type RecordBatchChange,
+} from "./vault-records.ts";
 export type Session = {
   user: SessionUser;
   csrf: string;
@@ -153,27 +152,13 @@ export function useVault() {
         lock();
         throw new Error("Ключ хранилища изменился. Разблокируйте его заново.");
       }
-      const result: DecryptedRecord[] = [];
-      for (const record of stored) {
-        try {
-          const data = recordSchema.parse(
-            decryptJson(
-              record.box,
-              currentKeys.vaultKey,
-              recordContext(
-                current.user.vaultId,
-                record.id,
-                record.version,
-                record.epoch,
-              ),
-            ),
-          );
-          result.push({ ...record, data });
-        } catch {
-          // A damaged envelope must not block recovery of intact records.
-        }
-      }
-      setUnreadableCount(stored.length - result.length);
+      const { records: result, unreadableCount: unreadable } =
+        decryptStoredRecords(
+          stored,
+          currentKeys.vaultKey,
+          current.user.vaultId,
+        );
+      setUnreadableCount(unreadable);
       setRecords(result);
     },
     [session, lock],
@@ -386,54 +371,14 @@ export function useVault() {
     await loadRecords();
     return id;
   }
-  function prepareBatch(
-    changes: {
-      data: VaultRecord;
-      record?: DecryptedRecord;
-      deleted?: boolean;
-    }[],
-  ) {
+  function prepareBatch(changes: RecordBatchChange[]) {
     const currentKeys = keys.current;
     if (!session || !currentKeys) throw new Error("Хранилище заблокировано.");
-    if (!changes.length || changes.length > batchLimit)
-      throw new Error(`Выберите от 1 до ${batchLimit} записей.`);
-    let estimatedBytes = 0;
-    const body: RecordBatch = batchSchema.parse({
-      id: crypto.randomUUID(),
+    const body = buildRecordBatch(changes, {
+      vaultKey: currentKeys.vaultKey,
+      vaultId: session.user.vaultId,
       epoch: session.user.epoch,
-      records: changes.map(({ data, record, deleted = false }) => {
-        const id = record?.id ?? crypto.randomUUID(),
-          baseVersion = record?.version ?? 0;
-        const parsed = recordSchema.parse(data);
-        estimatedBytes +=
-          Math.ceil(
-            (new TextEncoder().encode(JSON.stringify(parsed)).length + 16) / 3,
-          ) *
-            4 +
-          200;
-        if (estimatedBytes > batchByteLimit)
-          throw new Error(
-            "Операция превышает 8 МБ. Уменьшите количество записей.",
-          );
-        return {
-          id,
-          baseVersion,
-          deleted,
-          box: encryptJson(
-            parsed,
-            currentKeys.vaultKey,
-            recordContext(
-              session.user.vaultId,
-              id,
-              baseVersion + 1,
-              session.user.epoch,
-            ),
-          ),
-        };
-      }),
     });
-    if (new TextEncoder().encode(JSON.stringify(body)).length > batchByteLimit)
-      throw new Error("Операция превышает 8 МБ. Уменьшите количество записей.");
     return { body, keys: currentKeys };
   }
   async function executeBatch(operation: ReturnType<typeof prepareBatch>) {
@@ -444,29 +389,8 @@ export function useVault() {
     )
       throw new Error("Хранилище изменилось. Откройте операцию заново.");
     const raw = await api<unknown>("/records/batch", "POST", operation.body);
-    const parsed = batchResultSchema.safeParse(raw);
-    if (!parsed.success)
-      throw new Error(
-        "Не удалось проверить результат. Повторите отправку того же запроса.",
-      );
-    const result = parsed.data;
     if (keys.current !== operation.keys) return null;
-    if (
-      result.id !== operation.body.id ||
-      result.records.length !== operation.body.records.length ||
-      result.records.some(
-        (record) =>
-          !operation.body.records.some(
-            (item) =>
-              item.id === record.id && item.baseVersion + 1 === record.version,
-          ),
-      ) ||
-      new Set(result.records.map((record) => record.id)).size !==
-        result.records.length
-    )
-      throw new Error(
-        "Не удалось проверить результат. Повторите отправку того же запроса.",
-      );
+    const result = verifyBatchResult(raw, operation.body);
     await loadRecords();
     return keys.current === operation.keys ? result : null;
   }

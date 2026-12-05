@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { config } from "./config.ts";
-import { type Database, transaction } from "./db.ts";
+import { lockVault, type Database, transaction } from "./db.ts";
 import {
   HttpError,
   newFlow,
@@ -12,7 +12,7 @@ import {
   lockRecentActor,
   recent,
   audit,
-} from "./app.ts";
+} from "./http.ts";
 import { hash, token, equal } from "./security.ts";
 const providerSchema = z.enum(["github", "telegram"]);
 type Provider = z.infer<typeof providerSchema>;
@@ -234,7 +234,7 @@ export function registerOAuth(app: FastifyInstance, db: Database) {
       } else {
         const session = await transaction(db, async (c) => {
           // Recovery removes linked identities and sessions under the same lock.
-          await c.query("SELECT pg_advisory_xact_lock(7364292)");
+          await lockVault(c);
           const found = (
             await c.query(
               "SELECT u.id FROM identities i JOIN users u ON u.id=i.user_id WHERE i.provider=$1 AND i.subject=$2 AND u.status<>'suspended' FOR UPDATE OF u",

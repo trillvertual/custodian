@@ -5,8 +5,8 @@ import {
   trustedBrowserCreateSchema,
   type TrustedBrowserBox,
 } from "../../../packages/core/src/trusted-devices.ts";
-import { active, audit, HttpError, type Auth } from "./app.ts";
-import { transaction, type Database } from "./db.ts";
+import { active, audit, HttpError, type Auth } from "./http.ts";
+import { lockVault, transaction, type Database } from "./db.ts";
 
 const params = z.object({ id: z.uuid() }).strict();
 type DeviceRow = {
@@ -31,7 +31,7 @@ const metadata = (row: DeviceRow) => ({
   lastUsedAt: row.last_used_at?.toISOString() ?? null,
 });
 async function live(c: PoolClient, actor: Auth, maxAge?: number) {
-  await c.query("SELECT pg_advisory_xact_lock(7364292)");
+  await lockVault(c);
   const row = (
     await c.query(
       "SELECT u.identity,u.status,u.sealed_key,s.method,s.credential_id,s.authenticated_at FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.token_hash=$2 AND s.expires_at>now() FOR UPDATE OF u,s",

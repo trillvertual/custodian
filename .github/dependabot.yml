@@ -10,7 +10,7 @@ updates:
         patterns: ["react", "react-dom"]
     ignore:
       - dependency-name: "@zxing/browser"
-        versions: ["0.2.1"] # Requires @zxing/library 0.23 and Node 24; runtime stays on Node 22.
+        versions: [">= 0.2.0"] # 0.2.x requires @zxing/library >= 0.22 and Node 24; runtime stays on Node 22.
       # Keep type definitions aligned with the Node 22 runtime and CI.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
