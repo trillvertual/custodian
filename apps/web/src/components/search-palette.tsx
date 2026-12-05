@@ -7,6 +7,7 @@ import {
   type DecryptedRecord,
 } from "../../../../packages/core/src/index.ts";
 import { api, copyToClipboard } from "../lib/api";
+import { matchesRecordQuery, secretFieldLabel } from "../lib/record-meta";
 import type { VaultStore } from "../lib/store";
 import { Button } from "./ui/button";
 import {
@@ -43,19 +44,7 @@ export function SearchPalette({
   const mounted = useRef(false);
   const operation = useRef<object | null>(null);
   const rows = records.filter(
-    (record) =>
-      !record.deletedAt &&
-      [
-        record.data.title,
-        record.data.username,
-        record.data.url,
-        record.data.folder,
-        ...record.data.tags,
-      ].some((value) =>
-        value
-          .toLocaleLowerCase("ru")
-          .includes(query.trim().toLocaleLowerCase("ru")),
-      ),
+    (record) => !record.deletedAt && matchesRecordQuery(record, query),
   );
   const recent = query.trim()
     ? []
@@ -150,12 +139,7 @@ export function SearchPalette({
         { title: "Остальные записи", items: others },
       ]
     : [{ title: "Записи", items: rows }];
-  const secretLabel =
-    selected?.data.type === "token"
-      ? "API-токен"
-      : selected?.data.type === "ssh"
-        ? "SSH-ключ"
-        : "Пароль";
+  const secretLabel = secretFieldLabel(selected?.data.type ?? "login");
   return (
     <CommandDialog
       open={open}

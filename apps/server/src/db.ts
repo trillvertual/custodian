@@ -1,5 +1,12 @@
 import pg from "pg";
 export type Database = pg.Pool;
+export const MIGRATION_LOCK_ID = 7364291;
+export const VAULT_LOCK_ID = 7364292;
+export async function lockVault(client: pg.PoolClient) {
+  await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+    VAULT_LOCK_ID,
+  ]);
+}
 export const migration = `
 CREATE TABLE IF NOT EXISTS schema_migrations(version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS vaults(id uuid PRIMARY KEY, name text NOT NULL CHECK(length(name) BETWEEN 1 AND 100), epoch integer NOT NULL DEFAULT 1 CHECK(epoch>0), recovery jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
@@ -29,7 +36,9 @@ export async function migrate(db: Database) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(7364291)");
+    await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [
+      MIGRATION_LOCK_ID,
+    ]);
     await client.query(migration);
     await client.query("COMMIT");
   } catch (e) {

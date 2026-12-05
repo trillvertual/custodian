@@ -19,7 +19,7 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { LabeledSelect } from "./ui/labeled-select";
 import { ErrorMessage } from "./forms";
-import { typeLabels } from "./record-editor";
+import { recordTypeLabels as typeLabels } from "../lib/record-meta";
 import {
   Table,
   TableHeader,

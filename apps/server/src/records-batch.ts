@@ -1,7 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { batchSchema } from "../../../packages/core/src/batch.ts";
-import { active, audit, HttpError } from "./app.ts";
-import { transaction, type Database } from "./db.ts";
+import {
+  active,
+  HttpError,
+  writeRecordVersion,
+  type StoredRecordRow,
+} from "./http.ts";
+import { lockVault, transaction, type Database } from "./db.ts";
 import { hash } from "./security.ts";
 export function registerRecordBatch(app: FastifyInstance, db: Database) {
   app.post("/api/records/batch", async (req) => {
@@ -10,7 +15,7 @@ export function registerRecordBatch(app: FastifyInstance, db: Database) {
       digest = hash(JSON.stringify(input));
     return transaction(db, async (c) => {
       // The same vault lock orders batches against edits and key rotation.
-      await c.query("SELECT pg_advisory_xact_lock(7364292)");
+      await lockVault(c);
       const user = (
         await c.query("SELECT status,sealed_key FROM users WHERE id=$1", [
           actor.user.id,
@@ -54,7 +59,7 @@ export function registerRecordBatch(app: FastifyInstance, db: Database) {
           "SELECT * FROM records WHERE id=ANY($1::uuid[]) FOR UPDATE",
           [input.records.map((record) => record.id)],
         )
-      ).rows;
+      ).rows as StoredRecordRow[];
       const versions = new Map(current.map((record) => [record.id, record]));
       for (const item of input.records) {
         const previous = versions.get(item.id);
@@ -75,43 +80,17 @@ export function registerRecordBatch(app: FastifyInstance, db: Database) {
       };
       for (const item of input.records) {
         const previous = versions.get(item.id);
-        if (previous)
-          await c.query(
-            "INSERT INTO record_history(record_id,version,epoch,box,updated_by,updated_at) VALUES($1,$2,$3,$4,$5,$6)",
-            [
-              item.id,
-              previous.version,
-              previous.epoch,
-              previous.box,
-              previous.updated_by,
-              previous.updated_at,
-            ],
-          );
         const version = item.baseVersion + 1;
-        await c.query(
-          "INSERT INTO records(id,version,epoch,box,updated_by,deleted_at) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() ELSE NULL END) ON CONFLICT(id) DO UPDATE SET version=EXCLUDED.version,epoch=EXCLUDED.epoch,box=EXCLUDED.box,updated_by=EXCLUDED.updated_by,updated_at=now(),deleted_at=EXCLUDED.deleted_at",
-          [
-            item.id,
-            version,
-            input.epoch,
-            item.box,
-            actor.user.id,
-            item.deleted,
-          ],
-        );
-        await audit(
-          c,
-          actor.user.id,
-          previous
-            ? item.deleted
-              ? "record.trashed"
-              : previous.deleted_at
-                ? "record.restored"
-                : "record.updated"
-            : "record.created",
-          item.id,
-          { batch: input.id },
-        );
+        await writeRecordVersion(c, {
+          id: item.id,
+          previous,
+          version,
+          epoch: input.epoch,
+          box: item.box,
+          actorId: actor.user.id,
+          deleted: item.deleted,
+          auditDetail: { batch: input.id },
+        });
         result.records.push({ id: item.id, version });
       }
       await c.query(

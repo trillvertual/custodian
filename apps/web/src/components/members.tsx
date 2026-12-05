@@ -1,70 +1,67 @@
-import { Checkbox } from "./ui/checkbox";
-import { PageHeader } from "./page-header";
-import { Card } from "./ui/card";
-import { CardHeadRow } from "./card-head-row";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "./ui/table";
 import { useEffect, useRef, useState } from "react";
 import {
-  UserPlus,
-  Copy,
-  ShieldCheck,
-  Users,
   Check,
-  Download,
+  ShieldCheck,
+  UserPlus,
   UserRoundMinus,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  fingerprint,
-  sealVaultKey,
-  randomKey,
   createRecovery,
-  encryptJson,
-  decryptJson,
-  recordContext,
-  rotationChunkRowLimit,
   erase,
+  randomKey,
+  sealVaultKey,
   type Member,
-  type StoredRecord,
 } from "../../../../packages/core/src/index.ts";
 import { api, copyToClipboard, recoveryDownload } from "../lib/api";
+import { rotateVaultKeys } from "../lib/rotation";
 import type { VaultStore } from "../lib/store";
-import { Button } from "./ui/button";
-import { Dialog } from "./ui/dialog";
+import { CardHeadRow } from "./card-head-row";
 import { ErrorMessage } from "./forms";
-import { SelectableValue } from "./ui/selectable-value";
+import {
+  GrantAccessDialog,
+  InviteDialog,
+  RevokeMemberDialog,
+} from "./member-dialogs";
+import { PageHeader } from "./page-header";
 import { TableLoading } from "./table-loading";
+import { Button } from "./ui/button";
+import { Card } from "./ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./ui/table";
+
 export function Members({ store }: { store: VaultStore }) {
-  const [members, setMembers] = useState<Member[]>([]),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true),
-    [invite, setInvite] = useState(""),
-    [inviteOpen, setInviteOpen] = useState(false),
-    [grant, setGrant] = useState<Member | null>(null),
-    [grantOpen, setGrantOpen] = useState(false),
-    [verified, setVerified] = useState(false),
-    [revoke, setRevoke] = useState<Member | null>(null),
-    [revokeOpen, setRevokeOpen] = useState(false),
-    [recovery, setRecovery] = useState<{
-      code: string;
-      box: ReturnType<typeof createRecovery>["box"];
-      key: Uint8Array;
-    } | null>(null),
-    [downloaded, setDownloaded] = useState(false),
-    [saved, setSaved] = useState(false),
-    [busy, setBusy] = useState(false),
-    [copying, setCopying] = useState(false);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [invite, setInvite] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [grant, setGrant] = useState<Member | null>(null);
+  const [grantOpen, setGrantOpen] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [revoke, setRevoke] = useState<Member | null>(null);
+  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [recovery, setRecovery] = useState<{
+    code: string;
+    box: ReturnType<typeof createRecovery>["box"];
+    key: Uint8Array;
+  } | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [copying, setCopying] = useState(false);
   const mutation = useRef(false);
   const mounted = useRef(true);
   const latestLoad = useRef(0);
   const user = store.session!.user;
+
   const load = () => {
     const request = ++latestLoad.current;
     return api<Member[]>("/members")
@@ -82,6 +79,7 @@ export function Members({ store }: { store: VaultStore }) {
           setLoading(false);
       });
   };
+
   useEffect(() => {
     mounted.current = true;
     void load();
@@ -90,22 +88,26 @@ export function Members({ store }: { store: VaultStore }) {
       latestLoad.current += 1;
     };
   }, []);
+
   useEffect(
     () => () => {
       erase(recovery?.key);
     },
     [recovery],
   );
+
   function beginMutation() {
     if (mutation.current) return false;
     mutation.current = true;
     setBusy(true);
     return true;
   }
+
   function endMutation() {
     mutation.current = false;
     if (mounted.current) setBusy(false);
   }
+
   async function inviteMember() {
     if (!beginMutation()) return;
     try {
@@ -120,6 +122,20 @@ export function Members({ store }: { store: VaultStore }) {
       endMutation();
     }
   }
+
+  async function copyInvite() {
+    if (copying) return;
+    setCopying(true);
+    try {
+      await copyToClipboard(invite);
+      if (mounted.current) toast.success("Ссылка скопирована.");
+    } catch (e) {
+      if (mounted.current) toast.error((e as Error).message);
+    } finally {
+      if (mounted.current) setCopying(false);
+    }
+  }
+
   async function approve() {
     if (!grant || !grantOpen || !verified || !beginMutation()) return;
     try {
@@ -143,6 +159,7 @@ export function Members({ store }: { store: VaultStore }) {
       endMutation();
     }
   }
+
   function startRevoke(m: Member) {
     if (mutation.current) return;
     const key = randomKey();
@@ -153,6 +170,7 @@ export function Members({ store }: { store: VaultStore }) {
     setRevoke(m);
     setRevokeOpen(true);
   }
+
   async function suspend() {
     if (!revoke || !beginMutation()) return;
     try {
@@ -169,6 +187,7 @@ export function Members({ store }: { store: VaultStore }) {
       endMutation();
     }
   }
+
   async function disable() {
     if (
       !revoke ||
@@ -182,83 +201,16 @@ export function Members({ store }: { store: VaultStore }) {
     const currentKeys = store.keys.current;
     try {
       if (!currentKeys) throw new Error("Хранилище заблокировано.");
-      const snapshot = await api<{
-        snapshot: string;
-        epoch: number;
-        members: Member[];
-        records: StoredRecord[];
-        history: StoredRecord[];
-      }>("/rotation");
-      if (!mounted.current || store.keys.current !== currentKeys) return;
-      if (snapshot.epoch !== user.epoch)
-        throw new Error("Ключ изменился. Разблокируйте хранилище заново.");
-      const nextEpoch = snapshot.epoch + 1;
-      const rotate = (r: StoredRecord) => ({
-        id: r.id,
-        version: r.version,
-        box: encryptJson(
-          decryptJson(
-            r.box,
-            currentKeys.vaultKey,
-            recordContext(user.vaultId, r.id, r.version, r.epoch),
-          ),
-          recovery.key,
-          recordContext(user.vaultId, r.id, r.version, nextEpoch),
-        ),
-      });
-      const operation = crypto.randomUUID();
-      const chunks: string[] = [];
-      for (const kind of ["records", "history"] as const) {
-        let rows: ReturnType<typeof rotate>[] = [];
-        let bytes = 0;
-        async function upload() {
-          if (!rows.length) return;
-          if (!mounted.current || store.keys.current !== currentKeys)
-            throw new Error("Смена ключа отменена.");
-          const result = await api<{ token: string }>(
-            "/rotation/chunks",
-            "POST",
-            { operation, kind, rows },
-          );
-          chunks.push(result.token);
-          rows = [];
-          bytes = 0;
-        }
-        for (const record of snapshot[kind]) {
-          const row = rotate(record);
-          // The encrypted row contains only ASCII JSON and base64url.
-          const length = JSON.stringify(row).length + 1;
-          if (
-            rows.length >= rotationChunkRowLimit ||
-            bytes + length > 4 * 1024 * 1024
-          )
-            await upload();
-          rows.push(row);
-          bytes += length;
-        }
-        await upload();
-      }
-      if (!mounted.current || store.keys.current !== currentKeys) return;
-      await api("/rotation", "POST", {
-        snapshot: snapshot.snapshot,
+      const rotated = await rotateVaultKeys({
+        vaultId: user.vaultId,
+        currentEpoch: user.epoch,
+        currentVaultKey: currentKeys.vaultKey,
+        nextVaultKey: recovery.key,
         revokeId: revoke.id,
-        epoch: nextEpoch,
-        recovery: recovery.box,
-        keys: snapshot.members
-          .filter((m) => m.status === "active" && m.id !== revoke.id)
-          .map((m) => ({
-            id: m.id,
-            publicKey: m.publicKey,
-            sealedKey: sealVaultKey(
-              recovery.key,
-              m.publicKey,
-              user.vaultId,
-              nextEpoch,
-            ),
-          })),
-        operation,
-        chunks,
+        recoveryBox: recovery.box,
+        isActive: () => mounted.current && store.keys.current === currentKeys,
       });
+      if (!rotated) return;
       if (mounted.current) {
         setRevoke(null);
         setRevokeOpen(false);
@@ -273,6 +225,7 @@ export function Members({ store }: { store: VaultStore }) {
       endMutation();
     }
   }
+
   return (
     <div className="page-body">
       <PageHeader
@@ -371,21 +324,19 @@ export function Members({ store }: { store: VaultStore }) {
                             Выдать доступ
                           </Button>
                         )}
-                        {
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={
-                              m.status === "suspended"
-                                ? `Сменить ключ после отключения ${m.displayName}`
-                                : `Отключить ${m.displayName}`
-                            }
-                            disabled={busy}
-                            onClick={() => startRevoke(m)}
-                          >
-                            <UserRoundMinus size={17} />
-                          </Button>
-                        }
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={
+                            m.status === "suspended"
+                              ? `Сменить ключ после отключения ${m.displayName}`
+                              : `Отключить ${m.displayName}`
+                          }
+                          disabled={busy}
+                          onClick={() => startRevoke(m)}
+                        >
+                          <UserRoundMinus size={17} />
+                        </Button>
                       </div>
                     )}
                   </TableCell>
@@ -399,46 +350,22 @@ export function Members({ store }: { store: VaultStore }) {
         Для восстановления потерянного доступа админ создаёт новый личный ключ.
         Владелец сверяет отпечаток и выдаёт доступ повторно.
       </p>
-      <Dialog
+      <InviteDialog
         open={inviteOpen}
+        invite={invite}
+        copying={copying}
         onOpenChange={(open) => {
           if (!open) setInviteOpen(false);
         }}
         onExitComplete={() => setInvite("")}
-        title="Приглашение в команду"
-        description="Ссылка действует 24 часа и используется один раз."
-      >
-        <div className="invite-link">
-          <SelectableValue label="Ссылка приглашения" value={invite} />
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Копировать приглашение"
-            disabled={copying}
-            aria-busy={copying}
-            onClick={async () => {
-              if (copying) return;
-              setCopying(true);
-              try {
-                await copyToClipboard(invite);
-                if (mounted.current) toast.success("Ссылка скопирована.");
-              } catch (e) {
-                if (mounted.current) toast.error((e as Error).message);
-              } finally {
-                if (mounted.current) setCopying(false);
-              }
-            }}
-          >
-            <Copy size={16} />
-          </Button>
-        </div>
-        <p className="muted">
-          Передайте её админу лично. После регистрации проверьте отпечаток его
-          ключа.
-        </p>
-      </Dialog>
-      <Dialog
+        onCopy={() => void copyInvite()}
+      />
+      <GrantAccessDialog
         open={grantOpen}
+        member={grant}
+        verified={verified}
+        busy={busy}
+        onVerifiedChange={setVerified}
         onOpenChange={(open) => {
           if (!open && !mutation.current) setGrantOpen(false);
         }}
@@ -446,39 +373,14 @@ export function Members({ store }: { store: VaultStore }) {
           setGrant(null);
           setVerified(false);
         }}
-        title="Выдать ключ хранилища"
-        description={`Сверьте этот отпечаток с ${grant?.displayName} через доверенный канал.`}
-      >
-        {grant && (
-          <>
-            <div className="fingerprint-box">
-              <code>{fingerprint(grant.publicKey)}</code>
-            </div>
-            <label className="check-label">
-              <Checkbox
-                checked={verified}
-                disabled={busy}
-                onCheckedChange={(checked) => setVerified(checked === true)}
-              />
-              Я проверил личность и отпечаток ключа
-            </label>
-            <div className="dialog-actions">
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => setGrantOpen(false)}
-              >
-                Отмена
-              </Button>
-              <Button disabled={!verified || busy} onClick={approve}>
-                Выдать доступ
-              </Button>
-            </div>
-          </>
-        )}
-      </Dialog>
-      <Dialog
+        onApprove={() => void approve()}
+      />
+      <RevokeMemberDialog
         open={revokeOpen}
+        member={revoke}
+        downloaded={downloaded}
+        saved={saved}
+        busy={busy}
         onOpenChange={(open) => {
           if (!open && !mutation.current) setRevokeOpen(false);
         }}
@@ -486,64 +388,14 @@ export function Members({ store }: { store: VaultStore }) {
           setRevoke(null);
           setRecovery(null);
         }}
-        title={
-          revoke?.status === "suspended"
-            ? "Сменить ключ хранилища?"
-            : `Отключить ${revoke?.displayName ?? "участника"}?`
-        }
-        description="Приложение сменит ключ и перешифрует хранилище, корзину и историю."
-      >
-        <p>
-          Скопированные ранее пароли останутся у участника. Измените их в
-          соответствующих сервисах.
-        </p>
-        <p>
-          Перед сменой ключа сохраните новый rescue-ключ. Старый ключ нужен для
-          старых резервных копий.
-        </p>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            recoveryDownload(recovery!.code, user.vaultName, user.epoch + 1);
-            setDownloaded(true);
-          }}
-        >
-          <Download size={16} />
-          Скачать новый rescue-ключ
-        </Button>
-        <label className="check-label">
-          <Checkbox
-            checked={saved}
-            disabled={!downloaded || busy}
-            onCheckedChange={(checked) => setSaved(checked === true)}
-          />
-          Новый ключ сохранён отдельно от сервера
-        </label>
-        <div className="dialog-actions">
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => setRevokeOpen(false)}
-          >
-            Отмена
-          </Button>
-          {revoke?.status !== "suspended" && (
-            <Button variant="outline" disabled={busy} onClick={suspend}>
-              Отключить сейчас, сменить ключ позже
-            </Button>
-          )}
-          <Button
-            variant="destructive"
-            disabled={!downloaded || !saved || busy}
-            onClick={disable}
-          >
-            {revoke?.status === "suspended"
-              ? "Сменить ключ"
-              : "Отключить и сменить ключ"}
-          </Button>
-        </div>
-      </Dialog>
+        onDownload={() => {
+          recoveryDownload(recovery!.code, user.vaultName, user.epoch + 1);
+          setDownloaded(true);
+        }}
+        onSavedChange={setSaved}
+        onSuspend={() => void suspend()}
+        onDisable={() => void disable()}
+      />
     </div>
   );
 }
