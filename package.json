@@ -33,7 +33,7 @@
     "release:verify": "tsx scripts/verify-public-release.ts"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.13.0",
+    "@axe-core/playwright": "^4.14.1",
     "@electric-sql/pglite": "^0.6.1",
     "@playwright/test": "^1.65.1",
     "@testing-library/react": "^16.3.3",
