@@ -70,21 +70,18 @@ export async function verifyCustomControls(page: Page, device: string) {
     .getByLabel("API-токен", { exact: true })
     .fill("SYNTHETIC-TOKEN-controls-check");
 
-  await editor.getByRole("button", { name: "Папка", exact: true }).click();
+  const folder = editor.getByLabel("Папка", { exact: true });
+  await folder.click();
   const folders = page.getByRole("combobox", { name: "Поиск папок" });
   await folders.fill("Инфраструктура");
   await page.keyboard.press("Enter");
-  await expect(
-    editor.getByRole("button", { name: "Папка", exact: true }),
-  ).toHaveText("Инфраструктура");
-  await editor.getByRole("button", { name: "Папка", exact: true }).click();
+  await expect(folder).toHaveText("Инфраструктура");
+  await folder.click();
   await folders.fill(`Controls ${device}`);
   await page.keyboard.press("Enter");
-  await expect(
-    editor.getByRole("button", { name: "Папка", exact: true }),
-  ).toHaveText(`Controls ${device}`);
+  await expect(folder).toHaveText(`Controls ${device}`);
 
-  const tags = editor.getByRole("button", { name: "Теги", exact: true });
+  const tags = editor.getByLabel("Теги", { exact: true });
   await tags.click();
   const tagSearch = page.getByRole("combobox", { name: "Поиск тегов" });
   await tagSearch.fill("production");
