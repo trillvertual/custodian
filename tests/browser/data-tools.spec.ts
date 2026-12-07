@@ -449,7 +449,7 @@ test("CSV import previews duplicates and uses encrypted atomic batches; selectio
     .getByRole("button", { name: "Изменить выбранные", exact: true })
     .click();
   const bulk = page.getByRole("dialog", { name: "Изменить выбранные записи" });
-  await bulk.getByRole("button", { name: "Папка", exact: true }).click();
+  await bulk.getByLabel("Папка", { exact: true }).click();
   await page
     .getByRole("combobox", { name: "Поиск папок" })
     .fill(`Bulk ${info.project.name}`);
@@ -473,9 +473,7 @@ test("CSV import previews duplicates and uses encrypted atomic batches; selectio
   await page
     .getByRole("option", { name: "Добавить теги", exact: true })
     .click();
-  await bulk
-    .getByRole("button", { name: "Добавить теги", exact: true })
-    .click();
+  await bulk.getByLabel("Добавить теги", { exact: true }).click();
   await page.getByRole("combobox", { name: "Поиск тегов" }).fill("batch-tag");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");

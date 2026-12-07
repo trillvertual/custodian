@@ -27,6 +27,8 @@ export function ChoicePicker({
   disabled: unavailable = false,
 }: ChoicePickerProps) {
   const id = useId(),
+    labelId = `${id}-label`,
+    valueId = `${id}-value`,
     listId = `${id}-list`;
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false),
@@ -72,7 +74,9 @@ export function ChoicePicker({
   }
   return (
     <div className="field choice-field">
-      <label htmlFor={id}>{label}</label>
+      <label id={labelId} htmlFor={id}>
+        {label}
+      </label>
       <Popover
         open={open && !unavailable}
         onOpenChange={(next) => {
@@ -89,10 +93,10 @@ export function ChoicePicker({
             type="button"
             variant="ghost"
             className="choice-trigger"
-            aria-label={label}
+            aria-labelledby={`${labelId} ${valueId}`}
             disabled={unavailable}
           >
-            <span className={value.length ? "" : "muted"}>
+            <span id={valueId} className={value.length ? "" : "muted"}>
               {multiple
                 ? value.length
                   ? `Выбрано: ${value.length}`
