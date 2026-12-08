@@ -14,6 +14,9 @@ import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerMemberRoutes } from "./routes/members.ts";
 import { registerRecordRoutes } from "./routes/records.ts";
 import { registerRotationRoutes } from "./routes/rotation.ts";
+import { registerTokenRoutes } from "./routes/tokens.ts";
+import { registerIntegrationRoutes } from "./routes/integrations.ts";
+import { registerMcpRoutes } from "./routes/mcp.ts";
 import { registerRecordBatch } from "./records-batch.ts";
 import { registerTrustedDevices } from "./trusted-devices.ts";
 import { registerOAuth } from "./oauth.ts";
@@ -33,6 +36,7 @@ export async function buildApp(
           redact: [
             "req.headers.cookie",
             "req.headers.authorization",
+            "req.headers['x-custodian-ticket']",
             "res.headers.set-cookie",
           ],
           serializers: {
@@ -75,6 +79,8 @@ export async function buildApp(
     );
     if (!req.url.startsWith("/api/")) return;
     reply.header("Cache-Control", "no-store");
+    const pathname = req.url.split("?")[0];
+    if (pathname === "/api/mcp" || pathname === "/api/mcp/env") return;
 
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
@@ -118,6 +124,8 @@ export async function buildApp(
       return reply.code(429).send({
         error: "Слишком много попыток. Подождите минуту и попробуйте снова.",
       });
+    if (error instanceof HttpError && status === 502)
+      return reply.code(502).send({ error: error.message });
     if (status >= 500) {
       req.log.error({ err: error }, "Request failed");
       return reply
@@ -136,6 +144,9 @@ export async function buildApp(
   registerTrustedDevices(app, db);
   registerRecordRoutes(app, db);
   registerRotationRoutes(app, db);
+  registerTokenRoutes(app, db);
+  registerIntegrationRoutes(app, db);
+  registerMcpRoutes(app, db);
 
   const root = resolve(
     process.cwd(),

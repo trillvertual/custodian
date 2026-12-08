@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   lazy,
@@ -21,8 +22,10 @@ import { RecordsTable } from "./components/records-table";
 import { RecordEditor } from "./components/record-editor";
 import { RecordDetail } from "./components/record-detail";
 import { Members } from "./components/members";
+import { ApiMcpPage } from "./components/api-mcp";
 import { Settings as SettingsPage, Activity } from "./components/settings";
 import { Button } from "./components/ui/button";
+import { buildBillingAttentionMap, useInfraBilling } from "./lib/infra-billing";
 import { similarRecord } from "./lib/record-presets";
 import { useRecentRecords } from "./lib/recent-records";
 import {
@@ -142,6 +145,11 @@ function VaultShell({
   const searchRef = useRef<HTMLInputElement>(null);
   const user = store.session!.user;
   const recent = useRecentRecords(user.vaultId, user.id);
+  const billing = useInfraBilling(store);
+  const billingAttention = useMemo(
+    () => buildBillingAttentionMap(store.records, billing.snapshot),
+    [store.records, billing.snapshot],
+  );
 
   function openRecord(id: string) {
     if (!store.keys.current) return;
@@ -230,11 +238,13 @@ function VaultShell({
   const pageTitle =
     page === "vault"
       ? folder || vaultFilterLabels[filter]
-      : page === "members"
-        ? "Команда"
-        : page === "activity"
-          ? "Журнал действий"
-          : "Настройки";
+      : page === "api"
+        ? "API и MCP"
+        : page === "members"
+          ? "Команда"
+          : page === "activity"
+            ? "Журнал действий"
+            : "Настройки";
 
   return (
     <AppLayout
@@ -289,7 +299,9 @@ function VaultShell({
         </div>
       )}
       <div className="page-view" key={page}>
-        {page === "members" ? (
+        {page === "api" ? (
+          <ApiMcpPage store={store} billing={billing} />
+        ) : page === "members" ? (
           <Members store={store} />
         ) : page === "activity" ? (
           <Activity />
@@ -395,6 +407,7 @@ function VaultShell({
                   setBulkOpen(true);
                 }}
                 onOpenRecord={openRecord}
+                billingAttention={billingAttention}
               />
             </div>
             {record && (
@@ -408,6 +421,7 @@ function VaultShell({
                 }
                 record={record}
                 store={store}
+                billing={billing}
                 onClose={() => setDetailOpen(false)}
                 onSimilar={() => createRecord(similarRecord(record.data))}
                 onEdit={() => {
@@ -498,6 +512,7 @@ function VaultShell({
           initialData={editing.initialData}
           draftData={editing.draftData}
           draftId={editing.draftId}
+          billingSnapshot={billing.snapshot}
           open={editorOpen}
           onClose={() => setEditorOpen(false)}
           onExitComplete={() =>

@@ -1,6 +1,7 @@
 import {
   decryptJson,
   encryptJson,
+  integrationContext,
   recordContext,
   rotationChunkRowLimit,
   sealVaultKey,
@@ -18,6 +19,7 @@ export type RotationSnapshot = {
   members: Member[];
   records: StoredRecord[];
   history: StoredRecord[];
+  integrations?: { kind: "infra-billing"; epoch: number; box: Encrypted }[];
 };
 
 type RotatedRow = {
@@ -34,6 +36,7 @@ export async function rotateVaultKeys({
   revokeId,
   recoveryBox,
   isActive,
+  client = api,
 }: {
   vaultId: string;
   currentEpoch: number;
@@ -42,8 +45,9 @@ export async function rotateVaultKeys({
   revokeId: string;
   recoveryBox: Encrypted;
   isActive: () => boolean;
+  client?: typeof api;
 }): Promise<boolean> {
-  const snapshot = await api<RotationSnapshot>("/rotation");
+  const snapshot = await client<RotationSnapshot>("/rotation");
   if (!isActive()) return false;
   if (snapshot.epoch !== currentEpoch)
     throw new Error("Ключ изменился. Разблокируйте хранилище заново.");
@@ -73,11 +77,15 @@ export async function rotateVaultKeys({
     async function upload() {
       if (!rows.length) return;
       if (!isActive()) throw new Error("Смена ключа отменена.");
-      const result = await api<{ token: string }>("/rotation/chunks", "POST", {
-        operation,
-        kind,
-        rows,
-      });
+      const result = await client<{ token: string }>(
+        "/rotation/chunks",
+        "POST",
+        {
+          operation,
+          kind,
+          rows,
+        },
+      );
       chunks.push(result.token);
       rows = [];
       bytes = 0;
@@ -100,7 +108,20 @@ export async function rotateVaultKeys({
 
   if (!isActive()) return false;
 
-  await api("/rotation", "POST", {
+  const rotatedIntegrations = (snapshot.integrations ?? []).map((item) => ({
+    kind: item.kind,
+    box: encryptJson(
+      decryptJson(
+        item.box,
+        currentVaultKey,
+        integrationContext(vaultId, item.kind, item.epoch),
+      ),
+      nextVaultKey,
+      integrationContext(vaultId, item.kind, nextEpoch),
+    ),
+  }));
+
+  await client("/rotation", "POST", {
     snapshot: snapshot.snapshot,
     revokeId,
     epoch: nextEpoch,
@@ -112,6 +133,9 @@ export async function rotateVaultKeys({
         publicKey: m.publicKey,
         sealedKey: sealVaultKey(nextVaultKey, m.publicKey, vaultId, nextEpoch),
       })),
+    ...(rotatedIntegrations.length
+      ? { integrations: rotatedIntegrations }
+      : {}),
     operation,
     chunks,
   });

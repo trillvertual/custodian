@@ -126,6 +126,17 @@ const labels: Record<string, string> = {
   "auth.password.disabled": "Парольный вход отключён",
   "auth.provider.linked": "Подключён внешний аккаунт",
   "identity.master.changed": "Пароль изменён",
+  "token.created": "Выпущен API-токен MCP",
+  "token.revoked": "API-токен MCP отозван",
+  "integration.updated": "Обновлена интеграция infra-billing",
+  "integration.removed": "Отключена интеграция infra-billing",
+  "integration.pushed_credentials": "Ключ передан в infra-billing",
+  "mcp.record_secret": "Секрет прочитан через MCP",
+  "mcp.totp_code": "Код 2FA получен через MCP",
+  "mcp.env_prepared": "Подготовлен env-тикет через MCP",
+  "mcp.env_redeemed": "Получены переменные окружения по тикету MCP",
+  "mcp.infra_billing_overview": "Запрошена сводка infra-billing через MCP",
+  "mcp.pushed_credentials": "Ключ передан в infra-billing через MCP",
 };
 export function Activity() {
   const [rows, setRows] = useState<

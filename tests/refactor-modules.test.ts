@@ -45,6 +45,7 @@ const sampleRecord = (overrides: Partial<VaultRecord> = {}): VaultRecord => ({
   favorite: false,
   totp: null,
   fields: [],
+  infraBilling: null,
   ...overrides,
 });
 

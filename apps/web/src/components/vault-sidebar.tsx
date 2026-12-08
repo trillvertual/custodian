@@ -4,6 +4,7 @@ import {
   IconFolder,
   IconHistory,
   IconKey,
+  IconPlugConnected,
   IconSettings,
   IconStar,
   IconTerminal2,
@@ -22,6 +23,7 @@ const typeIcons = {
 };
 
 const managementItems = [
+  { value: "api", label: "API и MCP", icon: IconPlugConnected },
   { value: "members", label: "Команда", icon: IconUsers },
   { value: "activity", label: "Журнал действий", icon: IconHistory },
   { value: "settings", label: "Настройки", icon: IconSettings },
@@ -45,7 +47,7 @@ export function VaultSidebar({
   counts: Record<VaultFilter, number>;
   onSelectFilter: (filter: VaultFilter) => void;
   onSelectFolder: (folder: string) => void;
-  onSelectPage: (page: "members" | "activity" | "settings") => void;
+  onSelectPage: (page: "api" | "members" | "activity" | "settings") => void;
   onCloseDrawer: () => void;
 }) {
   return (

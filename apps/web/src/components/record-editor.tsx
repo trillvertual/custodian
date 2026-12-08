@@ -17,6 +17,11 @@ import {
   recordTemplates,
 } from "../lib/record-presets";
 import type { VaultStore } from "../lib/store";
+import {
+  buildInfraBillingLinkOptions,
+  serializeInfraBillingLinkKey,
+  type InfraBillingSnapshot,
+} from "../lib/infra-billing";
 import { useDraft } from "../lib/use-draft";
 import { ErrorMessage, Field, PasswordField, Submit } from "./forms";
 import { TotpQr } from "./qr-totp";
@@ -29,6 +34,7 @@ import { Button } from "./ui/button";
 import { ChoicePicker } from "./ui/choice-picker";
 import { Dialog } from "./ui/dialog";
 import { Form } from "./ui/form";
+import { LabeledSelect } from "./ui/labeled-select";
 import {
   Select,
   SelectContent,
@@ -49,6 +55,7 @@ export function RecordEditor({
   initialData,
   draftData,
   draftId: restoredDraftId,
+  billingSnapshot = null,
 }: {
   store: VaultStore;
   record?: DecryptedRecord;
@@ -59,6 +66,7 @@ export function RecordEditor({
   initialData?: VaultRecord;
   draftData?: DraftBody;
   draftId?: string;
+  billingSnapshot?: InfraBillingSnapshot | null;
 }) {
   const [baseRecord] = useState(() => record);
   const [data, setData] = useState<VaultRecord>(
@@ -98,6 +106,10 @@ export function RecordEditor({
     [data, totpInput, baseRecord, pendingSave, store.session!.user.epoch],
   );
   const draft = useDraft(store, draftId, draftBody, dirty || !!draftData);
+  const billingLinkOptions = useMemo(
+    () => buildInfraBillingLinkOptions(billingSnapshot, data.infraBilling),
+    [billingSnapshot, data.infraBilling],
+  );
 
   async function closeWithDraft(keep: boolean) {
     if (saving.current) return;
@@ -366,6 +378,23 @@ export function RecordEditor({
                   maxLength={40}
                 />
               </div>
+              {billingLinkOptions.length > 1 && (
+                <LabeledSelect
+                  label="Привязка к infra-billing"
+                  disabled={busy}
+                  value={serializeInfraBillingLinkKey(data.infraBilling)}
+                  options={billingLinkOptions.map((o) => ({
+                    value: o.value,
+                    label: o.label,
+                  }))}
+                  onChange={(selectedKey) => {
+                    const match = billingLinkOptions.find(
+                      (o) => o.value === selectedKey,
+                    );
+                    change("infraBilling", match ? match.link : null);
+                  }}
+                />
+              )}
               <div className="field">
                 <label htmlFor="record-note">Заметка</label>
                 <textarea
