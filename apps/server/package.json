@@ -1,6 +1,6 @@
 {
   "name": "@vault/server",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "@fastify/cookie": "^11.1.5",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
-    "@fastify/static": "^10.1.12",
+    "@fastify/static": "^11.0.0",
     "@simplewebauthn/server": "^14.1.0",
     "@vault/core": "*",
     "fastify": "^5.12.8",
