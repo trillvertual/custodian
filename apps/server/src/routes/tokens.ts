@@ -1,5 +1,4 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   apiTokenScopeSchema,
@@ -24,7 +23,7 @@ import {
 import { config } from "../config.ts";
 import { lockVault, transaction, type Database } from "../db.ts";
 import { HttpError, active, audit } from "../http.ts";
-import { hash } from "../security.ts";
+import { passwordHash, verifyPassword } from "../security.ts";
 
 const MAX_TOKENS_PER_VAULT = 100;
 const ENV_TICKET_TTL_MS = 60_000;
@@ -180,14 +179,9 @@ export async function authenticateApiToken(
       [parsed.id],
     );
     const row = rows[0];
-    const verifierHash = hash(deriveApiTokenVerifier(parsed.secret, parsed.id));
-    if (!row) {
+    const verifier = deriveApiTokenVerifier(parsed.secret, parsed.id);
+    if (!row || !(await verifyPassword(verifier, String(row.verifier_hash)))) {
       throw new HttpError(401, "API-токен не найден или отозван.");
-    }
-    const a = Buffer.from(verifierHash, "utf8");
-    const b = Buffer.from(String(row.verifier_hash), "utf8");
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      throw new HttpError(401, "Недействительный API-токен.");
     }
     if (
       row.user_status !== "active" ||
@@ -320,6 +314,7 @@ export function registerTokenRoutes(app: FastifyInstance, db: Database) {
         );
       }
       const normalizedId = input.id.toLowerCase();
+      const verifierHash = await passwordHash(input.verifier);
       const { rows } = await c.query(
         `INSERT INTO api_tokens(id, vault_id, user_id, name, prefix, scope, epoch, verifier_hash, box)
          VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -332,7 +327,7 @@ export function registerTokenRoutes(app: FastifyInstance, db: Database) {
           input.prefix,
           input.scope,
           input.epoch,
-          hash(input.verifier),
+          verifierHash,
           input.box,
         ],
       );
