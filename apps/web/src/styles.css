@@ -193,8 +193,8 @@ code,
 .sidebar-header {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px 20px 12px;
+  gap: 12px;
+  padding: 20px 16px 12px;
 }
 .sidebar-search input {
   background: transparent;
@@ -1361,9 +1361,6 @@ input,
 textarea {
   transition-duration: var(--motion-feedback);
 }
-.page-view {
-  animation: surface-fade 160ms ease-out;
-}
 [data-slot="dialog-overlay"][data-state="open"],
 .nav-scrim[data-state="open"] {
   animation: surface-fade var(--motion-enter) var(--motion-ease);
@@ -1486,7 +1483,8 @@ textarea {
   }
 }
 @media (max-width: 760px), (pointer: coarse) {
-  .nav-item {
+  .nav-item,
+  .sidebar-link-row {
     min-height: 40px;
   }
   [data-slot="button"][data-size^="icon"],
@@ -1535,9 +1533,6 @@ textarea {
   .ink-pulse,
   [data-slot="collapsible-content"] {
     animation: none;
-  }
-  .page-view {
-    animation-duration: 80ms;
   }
   [data-slot="dialog-content"][data-state="open"],
   .sidebar-open[data-state="open"],
