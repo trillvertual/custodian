@@ -56,7 +56,10 @@ async function snapshot(c: PoolClient) {
       "SELECT record_id AS id,version FROM record_history ORDER BY record_id,version",
     )
   ).rows;
-  return { vault, users, records, history };
+  const integrations = (
+    await c.query("SELECT kind,epoch,box FROM vault_integrations ORDER BY kind")
+  ).rows as { kind: "infra-billing"; epoch: number; box: unknown }[];
+  return { vault, users, records, history, integrations };
 }
 
 function snapshotHash(s: Awaited<ReturnType<typeof snapshot>>) {
@@ -66,6 +69,7 @@ function snapshotHash(s: Awaited<ReturnType<typeof snapshot>>) {
       users: s.users.map((u) => [u.id, u.status, u.identity.publicKey]),
       records: s.records.map((r) => [r.id, r.version]),
       history: s.history.map((r) => [r.id, r.version]),
+      integrations: s.integrations.map((i) => [i.kind, i.epoch]),
     }),
   );
 }
@@ -79,6 +83,7 @@ async function* rotationSnapshot(db: Database) {
       snapshot: snapshotHash(state),
       epoch: state.vault.epoch,
       members: state.users.map(member),
+      integrations: state.integrations,
     };
     yield JSON.stringify(header).slice(0, -1);
     for (const kind of ["records", "history"] as const) {
@@ -175,6 +180,17 @@ export function registerRotationRoutes(app: FastifyInstance, db: Database) {
           .max(500),
         records: z.array(rotatedRowSchema).max(10000).default([]),
         history: z.array(rotatedRowSchema).max(50000).default([]),
+        integrations: z
+          .array(
+            z
+              .object({
+                kind: z.literal("infra-billing"),
+                box: encryptedSchema,
+              })
+              .strict(),
+          )
+          .max(10)
+          .default([]),
         chunks: z.array(b64.length(43)).max(1500).default([]),
         operation: uuid.optional(),
       })
@@ -270,6 +286,17 @@ export function registerRotationRoutes(app: FastifyInstance, db: Database) {
       }
       if (missing.records.size || missing.history.size)
         throw new HttpError(400, "Неполный набор зашифрованных записей.");
+      const missingIntegrations = new Set(s.integrations.map((i) => i.kind));
+      for (const item of input.integrations) {
+        if (!missingIntegrations.delete(item.kind))
+          throw new HttpError(400, "Некорректный набор настроек интеграций.");
+        await c.query(
+          "UPDATE vault_integrations SET box=$1,epoch=$2,updated_by=$3,updated_at=now() WHERE kind=$4",
+          [item.box, input.epoch, a.user.id, item.kind],
+        );
+      }
+      if (missingIntegrations.size)
+        throw new HttpError(400, "Неполный набор настроек интеграций.");
       for (const key of input.keys)
         await c.query("UPDATE users SET sealed_key=$1 WHERE id=$2", [
           key.sealedKey,
@@ -280,6 +307,8 @@ export function registerRotationRoutes(app: FastifyInstance, db: Database) {
         [input.revokeId],
       );
       await c.query("DELETE FROM sessions WHERE user_id=$1", [input.revokeId]);
+      // API tokens wrap the old epoch's vaultKey; purge them on key rotation.
+      await c.query("DELETE FROM api_tokens");
       await c.query("UPDATE vaults SET epoch=$1,recovery=$2", [
         input.epoch,
         input.recovery,

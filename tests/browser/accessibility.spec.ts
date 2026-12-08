@@ -135,7 +135,12 @@ test("vault flows meet automated WCAG checks in both themes and motion settings"
     ).toBeVisible();
     await audit(page, `${theme} search`);
     await page.keyboard.press("Escape");
-    for (const title of ["Настройки", "Команда", "Журнал действий"]) {
+    for (const title of [
+      "API и MCP",
+      "Настройки",
+      "Команда",
+      "Журнал действий",
+    ]) {
       await navigate(page, title, mobile);
       await page.getByRole("heading", { name: title, exact: true }).waitFor();
       await audit(page, `${theme} ${title}`);

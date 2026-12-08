@@ -126,6 +126,17 @@ const labels: Record<string, string> = {
   "auth.password.disabled": "Парольный вход отключён",
   "auth.provider.linked": "Подключён внешний аккаунт",
   "identity.master.changed": "Пароль изменён",
+  "token.created": "Выпущен API-токен MCP",
+  "token.revoked": "API-токен MCP отозван",
+  "integration.updated": "Обновлена интеграция infra-billing",
+  "integration.removed": "Отключена интеграция infra-billing",
+  "integration.pushed_credentials": "Ключ передан в infra-billing",
+  "mcp.record_secret": "Секрет прочитан через MCP",
+  "mcp.totp_code": "Код 2FA получен через MCP",
+  "mcp.env_prepared": "Подготовлен env-тикет через MCP",
+  "mcp.env_redeemed": "Получены переменные окружения по тикету MCP",
+  "mcp.infra_billing_overview": "Запрошена сводка infra-billing через MCP",
+  "mcp.pushed_credentials": "Ключ передан в infra-billing через MCP",
 };
 export function Activity() {
   const [rows, setRows] = useState<
@@ -135,6 +146,11 @@ export function Activity() {
         target: string | null;
         displayName: string;
         createdAt: string;
+        detail?: {
+          token?: string;
+          name?: string;
+          scope?: string;
+        } | null;
       }[]
     >([]),
     [error, setError] = useState(""),
@@ -201,15 +217,31 @@ export function Activity() {
           <TableBody>
             {loading && <TableLoading columns={3} />}
             {!loading &&
-              rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell>{labels[r.action] ?? r.action}</TableCell>
-                  <TableCell>{r.displayName}</TableCell>
-                  <TableCell className="muted">
-                    {new Date(r.createdAt).toLocaleString("ru")}
-                  </TableCell>
-                </TableRow>
-              ))}
+              rows.map((r) => {
+                const tokenLabel =
+                  typeof r.detail?.token === "string" && r.detail.token
+                    ? r.detail.token
+                    : (r.action === "token.created" ||
+                          r.action === "token.revoked") &&
+                        typeof r.detail?.name === "string" &&
+                        r.detail.name
+                      ? r.detail.name
+                      : "";
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell>
+                      {labels[r.action] ?? r.action}
+                      {tokenLabel && (
+                        <span className="muted"> · токен «{tokenLabel}»</span>
+                      )}
+                    </TableCell>
+                    <TableCell>{r.displayName}</TableCell>
+                    <TableCell className="muted">
+                      {new Date(r.createdAt).toLocaleString("ru")}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
           </TableBody>
         </Table>
         {!loading && !rows.length && !error && (

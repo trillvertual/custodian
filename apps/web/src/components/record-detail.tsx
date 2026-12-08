@@ -26,7 +26,9 @@ import {
   secretFieldLabel,
 } from "../lib/record-meta";
 import type { VaultStore } from "../lib/store";
+import type { InfraBillingController } from "../lib/infra-billing";
 import { useDialogExit } from "../lib/use-dialog-exit";
+import { RecordBillingSection } from "./infra-billing-detail";
 import {
   PlainFieldRow,
   RecordHistoryDialog,
@@ -45,6 +47,7 @@ import {
 export function RecordDetail({
   record,
   store,
+  billing,
   onClose,
   onEdit,
   onSimilar,
@@ -53,6 +56,7 @@ export function RecordDetail({
 }: {
   record: DecryptedRecord;
   store: VaultStore;
+  billing?: InfraBillingController;
   onClose: () => void;
   onEdit: () => void;
   onSimilar?: () => void;
@@ -432,6 +436,12 @@ export function RecordDetail({
               <p className="note-text">{record.data.note}</p>
             </div>
           )}
+          <RecordBillingSection
+            record={record}
+            store={store}
+            billing={billing}
+            disabled={busy}
+          />
           <div className="detail-organize">
             {record.data.tags.length > 0 && (
               <div className="detail-field">

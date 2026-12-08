@@ -14,6 +14,7 @@ export async function api<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   let response: Response;
   try {
@@ -23,6 +24,7 @@ export async function api<T>(
       headers: {
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(method !== "GET" ? { "X-CSRF-Token": csrf } : {}),
+        ...extraHeaders,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

@@ -15,6 +15,7 @@ const env = z
     GITHUB_CLIENT_SECRET: z.string().optional(),
     TELEGRAM_CLIENT_ID: z.string().optional(),
     TELEGRAM_CLIENT_SECRET: z.string().optional(),
+    ALLOW_PRIVATE_INTEGRATION_URLS: z.enum(["true", "false"]).optional(),
   })
   .parse(process.env);
 const origin = new URL(env.APP_URL);
@@ -27,4 +28,5 @@ export const config = {
   origin: origin.origin,
   rpId: origin.hostname,
   secure: origin.protocol === "https:",
+  allowPrivateIntegrationUrls: env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
 };

@@ -13,6 +13,7 @@ export function blankRecord(): VaultRecord {
     favorite: false,
     totp: null,
     fields: [],
+    infraBilling: null,
   };
 }
 

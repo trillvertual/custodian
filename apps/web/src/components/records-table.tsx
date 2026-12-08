@@ -8,6 +8,7 @@ import {
   type VaultFilter,
 } from "../lib/record-meta";
 import { CardHeadRow } from "./card-head-row";
+import { InkGlyph } from "./ink-glyph";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { Checkbox } from "./ui/checkbox";
@@ -38,6 +39,7 @@ export function RecordsTable({
   onOpenDrafts,
   onOpenBulk,
   onOpenRecord,
+  billingAttention,
 }: {
   pageTitle: string;
   filter: VaultFilter;
@@ -57,6 +59,7 @@ export function RecordsTable({
   onOpenDrafts: () => void;
   onOpenBulk: (ids: string[]) => void;
   onOpenRecord: (id: string) => void;
+  billingAttention?: Map<string, { state: "warn" | "failed"; label: string }>;
 }) {
   const selectedRows = rows.filter((record) => selection.has(record.id));
   const allSelected = rows.length > 0 && selectedRows.length === rows.length;
@@ -211,6 +214,12 @@ export function RecordsTable({
                         stroke={1.5}
                         size={13}
                         className="text-ink-2"
+                      />
+                    )}
+                    {billingAttention?.get(r.id) && (
+                      <InkGlyph
+                        state={billingAttention.get(r.id)!.state}
+                        label={billingAttention.get(r.id)!.label}
                       />
                     )}
                   </div>

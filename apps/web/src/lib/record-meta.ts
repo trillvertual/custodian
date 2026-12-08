@@ -41,6 +41,8 @@ export function matchesRecordQuery(
     record.data.username,
     record.data.folder,
     ...record.data.tags,
+    record.data.infraBilling?.label ?? "",
+    record.data.infraBilling?.providerKind ?? "",
   ].some((value) => value.toLocaleLowerCase(locale).includes(needle));
 }
 

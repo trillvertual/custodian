@@ -27,6 +27,10 @@ ALTER TABLE sessions ADD COLUMN IF NOT EXISTS credential_id text REFERENCES cred
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS trusted_unlock_used boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS trusted_devices(id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, credential_id text NOT NULL REFERENCES credentials(id) ON DELETE CASCADE, vault_id uuid NOT NULL REFERENCES vaults(id) ON DELETE CASCADE, identity_public_key text NOT NULL, label text NOT NULL CHECK(length(label) BETWEEN 1 AND 80), box jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz);
 CREATE INDEX IF NOT EXISTS trusted_devices_user_id ON trusted_devices(user_id);
+CREATE TABLE IF NOT EXISTS api_tokens(id uuid PRIMARY KEY, vault_id uuid NOT NULL REFERENCES vaults(id) ON DELETE CASCADE, user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE, name text NOT NULL CHECK(length(name) BETWEEN 1 AND 80), prefix text NOT NULL CHECK(length(prefix) BETWEEN 4 AND 40), scope text NOT NULL CHECK(scope IN ('read','full')), epoch integer NOT NULL CHECK(epoch>0), verifier_hash text NOT NULL, box jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), last_used_at timestamptz);
+CREATE INDEX IF NOT EXISTS api_tokens_user_id ON api_tokens(user_id);
+CREATE TABLE IF NOT EXISTS vault_integrations(kind text PRIMARY KEY CHECK(kind IN ('infra-billing')), vault_id uuid NOT NULL REFERENCES vaults(id) ON DELETE CASCADE, epoch integer NOT NULL CHECK(epoch>0), box jsonb NOT NULL, updated_by uuid NOT NULL REFERENCES users(id), updated_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO schema_migrations(version) VALUES(5) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES(4) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES(3) ON CONFLICT DO NOTHING;
 INSERT INTO schema_migrations(version) VALUES(2) ON CONFLICT DO NOTHING;

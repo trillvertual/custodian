@@ -26,6 +26,68 @@ export const identitySchema = z
   .object({ publicKey: b64.length(43), master: passwordWrapSchema })
   .strict();
 export type Identity = z.infer<typeof identitySchema>;
+export const infraBillingProviderKinds = [
+  "timeweb",
+  "hetzner",
+  "hostkey",
+  "netcup",
+  "hostbill",
+  "billmgr",
+  "selectel",
+  "4vps",
+  "netlen",
+  "beget",
+  "porkbun",
+  "spaceship",
+  "vultr",
+  "linode",
+  "aeza",
+  "vdsina",
+  "ruvds",
+  "cloudflare",
+  "stormwall",
+  "netangels",
+  "yandex",
+  "doubleservers",
+  "openrouter",
+  "hostup",
+  "hostvds",
+  "datapacket",
+  "tubehosting",
+  "gcore",
+  "nodehost",
+  "ishosting",
+  "akenai",
+  "aws",
+  "googlecloud",
+  "cloudru",
+  "manual",
+] as const;
+export const infraBillingProviderKindSchema = z.enum(infraBillingProviderKinds);
+export type InfraBillingProviderKind = z.infer<
+  typeof infraBillingProviderKindSchema
+>;
+// Accepts both standard RFC UUIDs and infra-billing's non-RFC default UUIDs (e.g. 00000000-...).
+export const externalUuid = z
+  .string()
+  .trim()
+  .regex(
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+  );
+export const infraBillingLinkSchema = z
+  .object({
+    providerUuid: externalUuid.optional(),
+    accountUuid: externalUuid.optional(),
+    serviceUuid: externalUuid.optional(),
+    providerKind: infraBillingProviderKindSchema.optional(),
+    label: z.string().trim().max(200).default(""),
+  })
+  .strict()
+  .refine(
+    (v) => Boolean(v.providerUuid || v.accountUuid || v.serviceUuid),
+    "Укажите привязанный объект infra-billing.",
+  );
+export type InfraBillingLink = z.infer<typeof infraBillingLinkSchema>;
 export const recordSchema = z
   .object({
     title: z.string().trim().min(1).max(200),
@@ -56,6 +118,7 @@ export const recordSchema = z
       )
       .max(30)
       .default([]),
+    infraBilling: infraBillingLinkSchema.nullable().default(null),
   })
   .strict();
 export type VaultRecord = z.infer<typeof recordSchema>;
@@ -119,3 +182,33 @@ export const recordContext = (
 export const identityContext = (id: string) => `shared-vault:identity:v1:${id}`;
 export const recoveryContext = (vaultId: string, epoch: number) =>
   `shared-vault:recovery:v1:${vaultId}:${epoch}`;
+export const apiTokenScopeSchema = z.enum(["read", "full"]);
+export type ApiTokenScope = z.infer<typeof apiTokenScopeSchema>;
+export type ApiTokenSummary = {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: ApiTokenScope;
+  epoch: number;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+};
+export const infraBillingConfigSchema = z
+  .object({
+    baseUrl: z.url().max(500),
+    apiToken: z.string().trim().min(1).max(2048),
+  })
+  .strict();
+export type InfraBillingConfig = z.infer<typeof infraBillingConfigSchema>;
+export const apiTokenWrapContext = (
+  vaultId: string,
+  tokenId: string,
+  epoch: number,
+) => `shared-vault:api-token:v1:${vaultId}:${tokenId}:${epoch}`;
+export const integrationContext = (
+  vaultId: string,
+  kind: string,
+  epoch: number,
+) => `shared-vault:integration:v1:${vaultId}:${kind}:${epoch}`;
