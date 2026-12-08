@@ -8,7 +8,8 @@ import {
 } from "react";
 import { IconArrowsSort, IconPlus, IconRefresh } from "@tabler/icons-react";
 import { RefreshCw } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import { toast } from "sonner";
+import { Toaster } from "./components/ui/sonner";
 import { AppLayout } from "./layout/AppLayout";
 import { PageHeader } from "./components/page-header";
 import { useVault, type VaultStore } from "./lib/store";
@@ -71,8 +72,6 @@ export default function App() {
       <Toaster
         theme={theme === "dark" ? "dark" : "light"}
         position="bottom-right"
-        richColors
-        closeButton
       />
       {store.loading ? (
         <div className="loading-screen" role="status">
@@ -159,7 +158,12 @@ function VaultShell({
 
   useLayoutEffect(() => {
     const listener = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.key.toLowerCase() === "k" || e.code === "KeyK")
+      ) {
         e.preventDefault();
         if (editing || importMounted || draftMounted || bulkIds) return;
         setDetailOpen(false);
@@ -234,6 +238,7 @@ function VaultShell({
 
   return (
     <AppLayout
+      pageKey={page}
       vaultName={user.vaultName}
       displayName={user.displayName}
       role={user.role}
@@ -292,104 +297,106 @@ function VaultShell({
           <SettingsPage store={store} />
         ) : (
           <>
-            {store.unreadableCount > 0 && (
-              <p role="alert" className="error-message">
-                Не удалось прочитать записи ({store.unreadableCount}). Доступные
-                записи можно открыть. Для восстановления проверьте резервную
-                копию.
-              </p>
-            )}
-            <PageHeader
-              title={pageTitle}
-              actions={
-                <>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="desktop-action"
-                    aria-label="Обновить записи"
-                    disabled={refreshing}
-                    onClick={async () => {
-                      setRefreshing(true);
-                      try {
-                        await store.loadRecords();
-                      } catch (e) {
-                        toast.error((e as Error).message);
-                      } finally {
-                        setRefreshing(false);
-                      }
-                    }}
-                  >
-                    <IconRefresh
-                      stroke={1.5}
-                      className={refreshing ? "spin" : ""}
-                    />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="desktop-action"
-                    aria-label={
-                      sort === "updated"
-                        ? "Сортировать по названию"
-                        : "Сортировать по изменению"
-                    }
-                    title={
-                      sort === "updated"
-                        ? "Сортировать по названию"
-                        : "Сортировать по изменению"
-                    }
-                    onClick={() =>
-                      setSort(sort === "updated" ? "title" : "updated")
-                    }
-                  >
-                    <IconArrowsSort stroke={1.5} />
-                  </Button>
-                  {filter !== "trash" && (
+            <div className="page-body">
+              {store.unreadableCount > 0 && (
+                <p role="alert" className="error-message">
+                  Не удалось прочитать записи ({store.unreadableCount}).
+                  Доступные записи можно открыть. Для восстановления проверьте
+                  резервную копию.
+                </p>
+              )}
+              <PageHeader
+                title={pageTitle}
+                actions={
+                  <>
                     <Button
-                      size="sm"
-                      aria-label="Добавить запись"
-                      onClick={() => createRecord()}
+                      variant="ghost"
+                      size="icon-sm"
+                      className="desktop-action"
+                      aria-label="Обновить записи"
+                      disabled={refreshing}
+                      onClick={async () => {
+                        setRefreshing(true);
+                        try {
+                          await store.loadRecords();
+                        } catch (e) {
+                          toast.error((e as Error).message);
+                        } finally {
+                          setRefreshing(false);
+                        }
+                      }}
                     >
-                      <IconPlus stroke={1.5} />
-                      <span className="add-label">Добавить</span>
+                      <IconRefresh
+                        stroke={1.5}
+                        className={refreshing ? "spin" : ""}
+                      />
                     </Button>
-                  )}
-                </>
-              }
-            />
-            <RecordsTable
-              pageTitle={pageTitle}
-              filter={filter}
-              rows={rows}
-              totalCount={filter === "trash" ? counts.trash : live.length}
-              search={search}
-              onSearchChange={setSearch}
-              searchRef={searchRef}
-              sort={sort}
-              onSortTitle={() => setSort("title")}
-              selection={selection}
-              onSelectionChange={setSelection}
-              toolsDisabled={
-                !!editing || importMounted || draftMounted || !!bulkIds
-              }
-              onOpenImport={() => {
-                setDetailOpen(false);
-                setImportMounted(true);
-                setImportOpen(true);
-              }}
-              onOpenDrafts={() => {
-                setDetailOpen(false);
-                setDraftMounted(true);
-                setDraftOpen(true);
-              }}
-              onOpenBulk={(ids) => {
-                setDetailOpen(false);
-                setBulkIds(ids);
-                setBulkOpen(true);
-              }}
-              onOpenRecord={openRecord}
-            />
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="desktop-action"
+                      aria-label={
+                        sort === "updated"
+                          ? "Сортировать по названию"
+                          : "Сортировать по изменению"
+                      }
+                      title={
+                        sort === "updated"
+                          ? "Сортировать по названию"
+                          : "Сортировать по изменению"
+                      }
+                      onClick={() =>
+                        setSort(sort === "updated" ? "title" : "updated")
+                      }
+                    >
+                      <IconArrowsSort stroke={1.5} />
+                    </Button>
+                    {filter !== "trash" && (
+                      <Button
+                        size="sm"
+                        aria-label="Добавить запись"
+                        onClick={() => createRecord()}
+                      >
+                        <IconPlus stroke={1.5} />
+                        <span className="add-label">Добавить</span>
+                      </Button>
+                    )}
+                  </>
+                }
+              />
+              <RecordsTable
+                pageTitle={pageTitle}
+                filter={filter}
+                rows={rows}
+                totalCount={filter === "trash" ? counts.trash : live.length}
+                search={search}
+                onSearchChange={setSearch}
+                searchRef={searchRef}
+                sort={sort}
+                onSortTitle={() => setSort("title")}
+                selection={selection}
+                onSelectionChange={setSelection}
+                toolsDisabled={
+                  !!editing || importMounted || draftMounted || !!bulkIds
+                }
+                onOpenImport={() => {
+                  setDetailOpen(false);
+                  setImportMounted(true);
+                  setImportOpen(true);
+                }}
+                onOpenDrafts={() => {
+                  setDetailOpen(false);
+                  setDraftMounted(true);
+                  setDraftOpen(true);
+                }}
+                onOpenBulk={(ids) => {
+                  setDetailOpen(false);
+                  setBulkIds(ids);
+                  setBulkOpen(true);
+                }}
+                onOpenRecord={openRecord}
+              />
+            </div>
             {record && (
               <RecordDetail
                 key={record.id}

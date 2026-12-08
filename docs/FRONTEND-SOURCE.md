@@ -1,12 +1,12 @@
 # Основа frontend
 
-Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/9a91a11d0ab662908e6ee9488797a9569aa2be43), commit `9a91a11d0ab662908e6ee9488797a9569aa2be43`, версия source `0.48.0`.
+Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/9814c5e2c4bf791f7a008ea420a5275ee0fe9e73), commit `9814c5e2c4bf791f7a008ea420a5275ee0fe9e73`, версия source `0.64.0` (изначальная база — `0.48.0`, `9a91a11d0ab662908e6ee9488797a9569aa2be43`).
 
 [infra-billing-source.json](infra-billing-source.json) фиксирует исходные пути, целевые файлы и SHA-256 исходников до адаптации. Форматирование приведено к Prettier проекта.
 
-Прямо перенесены `button`, `input`, `table`, `card`, `dialog`, `command`, `select`, `tooltip`, `checkbox`, `PageHeader`, `CardHeadRow`, `pageChrome`, `utils`, CSS темы и мобильных полей. Для совместимости заменены алиасы импортов и агрегированные импорты Radix на отдельные пакеты. Тексты закрытия диалога переведены на русский.
+Прямо перенесены `button`, `input`, `table`, `card`, `dialog`, `command`, `select`, `tooltip`, `checkbox`, `sonner`, `InkGlyph`, `SidebarLinkRow`, `PageHeader`, `CardHeadRow`, `pageChrome`, `utils`, CSS темы и мобильных полей. Для совместимости заменены алиасы импортов и агрегированные импорты Radix на отдельные пакеты. Тексты закрытия диалога переведены на русский.
 
-`layout/AppLayout.tsx` адаптирует `layout/AppLayout.tsx` и `layout/SidebarParts.tsx` source: боковая панель 256px, header 64px, portal-слоты заголовка и действий, отступы контента 32px, обычный wordmark, строки навигации 32px, тонкие Tabler-значки, пользователь и переключатель темы внизу. Mobile drawer сохраняет доступный Radix modal с возвратом фокуса.
+`layout/AppLayout.tsx` адаптирует `layout/AppLayout.tsx`, `layout/SidebarParts.tsx` и `layout/SidebarLinkRow.tsx` source (`0.64.0`): боковая панель 256px, карточка текущего пользователя с иконкой и выходом под логотипом в верхней части, header 64px, portal-слоты заголовка и действий с плавным появлением при переключении разделов (`page-chrome-enter`, `page-enter` со ступенчатой задержкой блоков и отключением первого рендера / `prefers-reduced-motion`), отступы контента 32px, строки навигации 32px, тонкие Tabler-значки, ссылки на репозиторий и версию релиза, переключатель темы и блокировка внизу. Уведомления `ui/sonner.tsx` используют тихие карточки со статусными точками `InkGlyph` и закрываются кликом вместо свайпа. Mobile drawer сохраняет доступный Radix modal с возвратом фокуса.
 
 `components/search-palette.tsx` адаптирует `components/CommandPalette.tsx`: Ctrl/Cmd+K, поиск по метаданным расшифрованных записей, выбор результата с клавиатуры. Вместо провайдеров и биллинговых сущностей используются записи хранилища. Секреты не включаются в поиск или список результатов.
 

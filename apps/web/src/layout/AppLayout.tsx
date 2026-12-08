@@ -1,20 +1,29 @@
 // Adapted from mishkatik/infra-billing AppLayout.tsx and SidebarParts.tsx.
 import { version } from "../../../../package.json";
-import { useState, useRef, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, useRef, type ReactNode } from "react";
 import {
+  IconBrandGithub,
   IconLayoutSidebar,
   IconSearch,
   IconSun,
   IconMoon,
   IconLock,
   IconLogout,
+  IconTag,
+  IconUser,
 } from "@tabler/icons-react";
 import { RwpPromo } from "../components/rwp-promo";
 import { Brand } from "../components/brand";
 import { NavigationDrawer } from "../components/navigation-drawer";
 import { Button } from "../components/ui/button";
 import { PageChromeProvider, usePageChrome } from "./pageChrome";
+import { SidebarLinkRow } from "./SidebarLinkRow";
 import { cn } from "../lib/utils";
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/.test(navigator.userAgent);
+const GITHUB_REPO_URL = "https://github.com/trillvertual/custodian";
 
 export function NavItem({
   active,
@@ -91,7 +100,7 @@ function HeaderBar({
       </div>
       <div
         ref={setControls}
-        className="order-last flex basis-full items-center overflow-x-auto empty:hidden lg:order-none lg:col-start-2 lg:basis-auto"
+        className="order-last flex basis-full items-center overflow-x-auto overflow-y-hidden empty:hidden lg:order-none lg:col-start-2 lg:basis-auto"
       />
       <div className="flex shrink-0 items-center gap-1.5 lg:col-start-3 lg:justify-self-end">
         {controls}
@@ -106,6 +115,7 @@ function HeaderBar({
 export function AppLayout({
   children,
   navigation,
+  pageKey = "vault",
   vaultName,
   displayName,
   role,
@@ -118,6 +128,7 @@ export function AppLayout({
 }: {
   children: ReactNode;
   navigation: (close: () => void) => ReactNode;
+  pageKey?: string;
   vaultName: string;
   displayName: string;
   role: string;
@@ -130,18 +141,50 @@ export function AppLayout({
 }) {
   const [navOpen, setNavOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  // Skip the enter animation on first paint; only animate once the user switches tabs.
+  const [initialPageKey] = useState(pageKey);
+  const [hasNavigated, setHasNavigated] = useState(false);
+  if (!hasNavigated && pageKey !== initialPageKey) {
+    setHasNavigated(true);
+  }
+  useEffect(() => {
+    if (hasNavigated && pageKey) window.scrollTo(0, 0);
+  }, [pageKey, hasNavigated]);
+
   return (
-    <PageChromeProvider>
+    <PageChromeProvider animate={hasNavigated}>
       <div className="app-shell">
         <NavigationDrawer
           open={navOpen}
           onOpenChange={setNavOpen}
           trigger={trigger}
         >
+          {/* Who is signed in sits at the top, under the brand; links and preferences go to the foot. */}
           <div className="sidebar-header">
-            <div className="flex items-center justify-between gap-2">
-              <Brand />
-              <span className="text-xs text-ink-2">v{version}</span>
+            <Brand className="px-1" />
+            <div className="user-menu flex items-center gap-3 rounded-lg bg-background p-2.5">
+              <span
+                aria-hidden
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate/15 text-slate"
+              >
+                <IconUser stroke={1.5} className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1 leading-tight">
+                <p className="truncate text-sm font-medium">{displayName}</p>
+                <p className="truncate text-xs text-ink-2">
+                  {role === "owner" ? "Владелец" : "Администратор"}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Выйти из аккаунта"
+                disabled={logoutDisabled}
+                onClick={onLogout}
+                className="shrink-0 text-ink-2 hover:bg-card hover:text-foreground"
+              >
+                <IconLogout stroke={1.5} className="size-4" />
+              </Button>
             </div>
             <button
               type="button"
@@ -154,10 +197,10 @@ export function AppLayout({
               <IconSearch
                 aria-hidden
                 stroke={1.5}
-                className="size-4 shrink-0"
+                className="size-4 shrink-0 text-ink-3"
               />
               <span className="flex-1 truncate">Поиск…</span>
-              <kbd>Ctrl K</kbd>
+              <kbd>{IS_MAC ? "⌘K" : "Ctrl K"}</kbd>
             </button>
           </div>
           <nav className="sidebar-content" aria-label="Навигация хранилища">
@@ -165,7 +208,18 @@ export function AppLayout({
           </nav>
           <div className="sidebar-footer">
             <RwpPromo />
-            <div className="flex items-center gap-1 border-t border-hairline pt-4">
+            <div className="flex flex-col gap-0.5 border-t border-hairline pt-3">
+              <SidebarLinkRow href={GITHUB_REPO_URL} icon={IconBrandGithub}>
+                GitHub
+              </SidebarLinkRow>
+              <SidebarLinkRow
+                href={`${GITHUB_REPO_URL}/releases/tag/v${version}`}
+                icon={IconTag}
+              >
+                Версия v{version}
+              </SidebarLinkRow>
+            </div>
+            <div className="flex items-center justify-between gap-1 border-t border-hairline pt-3">
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -178,7 +232,6 @@ export function AppLayout({
                   <IconMoon stroke={1.5} />
                 )}
               </Button>
-              <div className="flex-1" />
               <Button
                 variant="ghost"
                 size="sm"
@@ -187,28 +240,6 @@ export function AppLayout({
               >
                 <IconLock stroke={1.5} />
                 <span>Заблокировать</span>
-              </Button>
-            </div>
-            <div className="user-menu flex items-center justify-between gap-2 px-1">
-              <div className="flex min-w-0 items-center gap-3">
-                <span aria-hidden className="avatar">
-                  {displayName.slice(0, 2).toUpperCase()}
-                </span>
-                <div className="min-w-0 leading-tight">
-                  <p className="truncate text-sm">{displayName}</p>
-                  <p className="truncate text-xs text-ink-2">
-                    {role === "owner" ? "Владелец" : "Администратор"}
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Выйти из аккаунта"
-                disabled={logoutDisabled}
-                onClick={onLogout}
-              >
-                <IconLogout stroke={1.5} />
               </Button>
             </div>
           </div>
@@ -257,7 +288,12 @@ export function AppLayout({
               </Button>
             }
           />
-          <div className="page-content flex-1 px-4 pt-2 pb-8 sm:px-8">
+          <div
+            className={cn(
+              "page-content flex-1 px-4 pt-2 pb-8 sm:px-8",
+              hasNavigated && "page-enter",
+            )}
+          >
             {children}
           </div>
         </main>

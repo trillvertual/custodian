@@ -38,9 +38,13 @@ vi.mock("../apps/web/src/lib/api.ts", async (importOriginal) => ({
 import { RecordDetail } from "../apps/web/src/components/record-detail.tsx";
 import { RecordEditor } from "../apps/web/src/components/record-editor.tsx";
 import { Members } from "../apps/web/src/components/members.tsx";
+import { PageHeader } from "../apps/web/src/components/page-header.tsx";
+import { Toaster } from "../apps/web/src/components/ui/sonner.tsx";
 import App from "../apps/web/src/App.tsx";
 import { ApiError } from "../apps/web/src/lib/api.ts";
+import { AppLayout } from "../apps/web/src/layout/AppLayout.tsx";
 import { PageChromeProvider } from "../apps/web/src/layout/pageChrome.tsx";
+import { toast } from "sonner";
 import {
   useVault,
   type Session,
@@ -543,3 +547,81 @@ it.each([true, false])(
     }
   },
 );
+
+it("skips page entrance animation on first paint and animates header and body on tab switch", () => {
+  const scrollSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const layoutProps = {
+    vaultName: "Synthetic Vault",
+    displayName: "Алексей",
+    role: "owner",
+    theme: "dark",
+    onTheme: vi.fn(),
+    onLock: vi.fn(),
+    onLogout: vi.fn(),
+    logoutDisabled: false,
+    onOpenSearch: vi.fn(),
+    navigation: () => <div>Навигация</div>,
+  };
+  const { container, rerender } = render(
+    <AppLayout {...layoutProps} pageKey="vault">
+      <div className="page-body">
+        <PageHeader title="Все записи" actions={<button>Действие</button>} />
+        <div>Таблица</div>
+      </div>
+    </AppLayout>,
+  );
+
+  expect(container.querySelector(".page-content")?.className).not.toContain(
+    "page-enter",
+  );
+  expect(container.querySelector(".page-chrome-enter")).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "GitHub" }).getAttribute("href"),
+  ).toBe("https://github.com/trillvertual/custodian");
+  expect(scrollSpy).not.toHaveBeenCalled();
+
+  rerender(
+    <AppLayout {...layoutProps} pageKey="settings">
+      <div className="page-body">
+        <PageHeader title="Настройки" actions={<button>Действие</button>} />
+        <div>Настройки аккаунта</div>
+      </div>
+    </AppLayout>,
+  );
+
+  expect(container.querySelector(".page-content")?.className).toContain(
+    "page-enter",
+  );
+  expect(
+    container.querySelectorAll(".page-chrome-enter").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(scrollSpy).toHaveBeenCalledWith(0, 0);
+  scrollSpy.mockRestore();
+});
+
+it("dismisses quiet Sonner toasts on card click while ignoring inner interactive clicks", async () => {
+  toast.dismiss();
+  const dismissSpy = vi.spyOn(toast, "dismiss");
+  render(<Toaster theme="dark" />);
+  let id!: string | number;
+  act(() => {
+    id = toast.success("Запись сохранена.", {
+      description: (
+        <a href="#details" onClick={(e) => e.preventDefault()}>
+          Подробнее
+        </a>
+      ),
+    });
+  });
+
+  const link = await waitFor(() =>
+    screen.getByRole("link", { name: "Подробнее" }),
+  );
+  fireEvent.click(link);
+  expect(dismissSpy).not.toHaveBeenCalledWith(id);
+
+  const item = link.closest<HTMLElement>("[data-sonner-toast]")!;
+  fireEvent.click(item);
+  expect(dismissSpy).toHaveBeenCalledWith(id);
+  dismissSpy.mockRestore();
+});
