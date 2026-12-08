@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
-- Скрипты и конфигурация изолированного линтера (`tools/lint/{run,verify,eslint.config}.ts`) переведены на нативный TypeScript (Node 22); добавлен `.gitattributes`, чтобы GitHub Languages отражал исходный код (100% TypeScript) без стилей, входного HTML и Dockerfile.
+## [0.5.8] - 2026-12-08
+
+- Интерфейс синхронизирован с [`mishkatik/infra-billing`](https://github.com/mishkatik/infra-billing) до версии `0.64.0` (`9814c5e`): плавные ступенчатые переходы между разделами (`page-enter`, `page-chrome-enter`) с пропуском первого рендера и отключением при `prefers-reduced-motion`, тихие карточки уведомлений Sonner (`ui/sonner.tsx`) со статусными точками `InkGlyph` и закрытием по клику вместо свайпа, карточка текущего пользователя с иконкой в верхней части боковой панели, статические ссылки на репозиторий и релиз в подвале без внешних сетевых запросов (`SidebarLinkRow`) и поддержка `Ctrl/Cmd+K` на нелатинских раскладках (`e.code === "KeyK"`).
+- В `ChoicePicker` исправлено доступное имя кнопок выбора папки и тегов (`aria-labelledby` объединяет подпись поля и видимое значение по WCAG 2.5.3 `label-content-name-mismatch`).
+- Скрипты и конфигурация изолированного линтера (`tools/lint/{run,verify,eslint.config}.ts`) переведены на нативный TypeScript (Node 22); добавлен `.gitattributes`, чтобы статистика GitHub Languages отражала исходный код (100% TypeScript).
+- Обновлены зависимости: `@fastify/static` 11.0.0, `@fastify/rate-limit` 11.3.0, `@fastify/cookie` 11.1.5, `@fastify/helmet` 13.2.1, `jose` 6.3.0, `@noble/hashes` 2.5.0, `vite` 8.4.1, `vitest` 5.1.2, `tailwindcss` и `@tailwindcss/vite` 4.3.5, `tailwind-merge` 3.7.3, `@vitejs/plugin-react` 6.3.1, `@tabler/icons-react` 3.55.0, `@radix-ui/react-checkbox` 1.4.3, `@radix-ui/react-slot` 1.5.2, `@fontsource/golos-text` 5.3.1, `@fontsource/ibm-plex-mono` 5.3.2, `@axe-core/playwright` 4.14.1, `@electric-sql/pglite` 0.6.2, `concurrently` 10.1.0, `prettier` 3.10.2, `fake-indexeddb` 6.2.9, `@testing-library/user-event` 14.6.14, `typescript-eslint` 8.75.0 и транзитивный `undici` 8.14.1. Пакеты Radix с зависимостью от `@radix-ui/react-dismissable-layer` закреплены на рабочих версиях `1.2.1` до исправления апстрим-регрессии закрытия диалогов по `Escape` в React 19.
 
 ## [0.5.7] - 2026-12-05
 
