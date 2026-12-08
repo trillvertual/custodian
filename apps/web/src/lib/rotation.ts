@@ -1,9 +1,10 @@
 import {
   decryptJson,
   encryptJson,
-  integrationContext,
+  openInfraBillingConfig,
   recordContext,
   rotationChunkRowLimit,
+  sealInfraBillingConfig,
   sealVaultKey,
   type Encrypted,
   type Member,
@@ -110,14 +111,11 @@ export async function rotateVaultKeys({
 
   const rotatedIntegrations = (snapshot.integrations ?? []).map((item) => ({
     kind: item.kind,
-    box: encryptJson(
-      decryptJson(
-        item.box,
-        currentVaultKey,
-        integrationContext(vaultId, item.kind, item.epoch),
-      ),
+    box: sealInfraBillingConfig(
+      openInfraBillingConfig(item.box, currentVaultKey, vaultId, item.epoch),
       nextVaultKey,
-      integrationContext(vaultId, item.kind, nextEpoch),
+      vaultId,
+      nextEpoch,
     ),
   }));
 

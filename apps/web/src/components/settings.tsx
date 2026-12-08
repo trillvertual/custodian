@@ -146,6 +146,11 @@ export function Activity() {
         target: string | null;
         displayName: string;
         createdAt: string;
+        detail?: {
+          token?: string;
+          name?: string;
+          scope?: string;
+        } | null;
       }[]
     >([]),
     [error, setError] = useState(""),
@@ -212,15 +217,31 @@ export function Activity() {
           <TableBody>
             {loading && <TableLoading columns={3} />}
             {!loading &&
-              rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell>{labels[r.action] ?? r.action}</TableCell>
-                  <TableCell>{r.displayName}</TableCell>
-                  <TableCell className="muted">
-                    {new Date(r.createdAt).toLocaleString("ru")}
-                  </TableCell>
-                </TableRow>
-              ))}
+              rows.map((r) => {
+                const tokenLabel =
+                  typeof r.detail?.token === "string" && r.detail.token
+                    ? r.detail.token
+                    : (r.action === "token.created" ||
+                          r.action === "token.revoked") &&
+                        typeof r.detail?.name === "string" &&
+                        r.detail.name
+                      ? r.detail.name
+                      : "";
+                return (
+                  <TableRow key={r.id}>
+                    <TableCell>
+                      {labels[r.action] ?? r.action}
+                      {tokenLabel && (
+                        <span className="muted"> · токен «{tokenLabel}»</span>
+                      )}
+                    </TableCell>
+                    <TableCell>{r.displayName}</TableCell>
+                    <TableCell className="muted">
+                      {new Date(r.createdAt).toLocaleString("ru")}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
           </TableBody>
         </Table>
         {!loading && !rows.length && !error && (

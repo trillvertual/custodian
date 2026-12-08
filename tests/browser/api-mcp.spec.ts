@@ -400,6 +400,19 @@ test("API & MCP token lifecycle and infra-billing sync/push workflow pass WCAG o
       data: { jsonrpc: "2.0", id: 2, method: "ping" },
     });
     expect(afterRevoke.status()).toBe(401);
+
+    // 5. Verify audit log shows human-readable MCP/token/integration labels with token name and passes WCAG.
+    await navigate(page, "Журнал действий", mobile);
+    await expect(
+      page.getByText("Выпущен API-токен MCP · токен «Claude Code E2E»"),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("cell", {
+        name: "Ключ передан в infra-billing",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await audit(page, "activity-with-mcp-events");
   } finally {
     await new Promise<void>((resolve) => {
       mockBilling.close(() => resolve());

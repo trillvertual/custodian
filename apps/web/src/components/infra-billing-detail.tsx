@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
   infraBillingProviderKinds,
   infraBillingProviderKindSchema,
+  stripTrailingSlashes,
   type DecryptedRecord,
   type InfraBillingLink,
   type InfraBillingProviderKind,
@@ -68,7 +69,7 @@ export function RecordBillingSection({
     try {
       const parsed = new URL(raw);
       return parsed.protocol === "http:" || parsed.protocol === "https:"
-        ? parsed.href.replace(/\/+$/, "")
+        ? stripTrailingSlashes(parsed.href)
         : null;
     } catch {
       return null;
@@ -315,18 +316,22 @@ function PushToInfraBillingDialog({
         label: string;
         synced: boolean;
         syncError: string | null;
-      }>("/integrations/infra-billing/push", "POST", {
-        config: billing.config,
-        recordId: record.id,
-        record: {
-          url: record.data.url,
-          username: record.data.username,
-          secret: record.data.secret,
-          totp: record.data.totp,
-          fields: record.data.fields,
+      }>(
+        "/integrations/infra-billing/push",
+        "POST",
+        {
+          recordId: record.id,
+          record: {
+            url: record.data.url,
+            username: record.data.username,
+            secret: record.data.secret,
+            totp: record.data.totp,
+            fields: record.data.fields,
+          },
+          target,
         },
-        target,
-      });
+        billing.getIntegrationHeaders(),
+      );
 
       const nextLink: InfraBillingLink = {
         ...(record.data.infraBilling ?? {}),

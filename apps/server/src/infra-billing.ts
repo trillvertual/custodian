@@ -2,6 +2,7 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import {
   infraBillingConfigSchema,
+  stripTrailingSlashes,
   type InfraBillingConfig,
   type InfraBillingProviderKind,
   type VaultRecord,
@@ -177,7 +178,10 @@ export async function validateInfraBillingBaseUrl(
     );
   }
 
-  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  const host =
+    parsed.hostname.startsWith("[") && parsed.hostname.endsWith("]")
+      ? parsed.hostname.slice(1, -1)
+      : parsed.hostname;
   if (!host) throw new HttpError(400, "Некорректный хост infra-billing.");
   if (!allowPrivate && host.toLowerCase() === "localhost") {
     throw new HttpError(
@@ -216,7 +220,7 @@ export async function validateInfraBillingBaseUrl(
     }
   }
 
-  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+  return stripTrailingSlashes(`${parsed.origin}${parsed.pathname}`);
 }
 
 async function infraRequest<T>(

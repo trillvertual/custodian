@@ -124,6 +124,11 @@ const MCP_TOOLS: McpToolDefinition[] = [
           type: "boolean",
           description: "Включить записи в корзине (по умолчанию false).",
         },
+        includeBillingSummary: {
+          type: "boolean",
+          description:
+            "Если true и подключён infra-billing — обогащает привязанные записи актуальной сводкой биллинга (стоимость, баланс, запас средств, ошибки синка).",
+        },
         limit: {
           type: "integer",
           minimum: 1,
@@ -500,6 +505,7 @@ const searchRecordsArgsSchema = z
     onlyFavorites: z.boolean().optional(),
     hasInfraBilling: z.boolean().optional(),
     includeTrash: z.boolean().default(false),
+    includeBillingSummary: z.boolean().default(false),
     limit: z.number().int().min(1).max(200).default(50),
   })
   .strict();
@@ -605,6 +611,26 @@ async function executeMcpTool(
           : "SELECT * FROM records WHERE deleted_at IS NULL ORDER BY updated_at DESC, id",
       );
 
+      let snapshot: Awaited<
+        ReturnType<typeof fetchInfraBillingSnapshot>
+      > | null = null;
+      if (args.includeBillingSummary) {
+        try {
+          const cfg = await loadInfraBillingConfigForMcp(db, caller);
+          snapshot = await fetchInfraBillingSnapshot(cfg);
+        } catch {
+          snapshot = null;
+        }
+      }
+      const serviceById = new Map(
+        (snapshot?.services ?? []).map((s) => [s.uuid, s] as const),
+      );
+      const accountById = new Map(
+        (snapshot?.providers ?? []).flatMap((p) =>
+          p.accounts.map((a) => [a.uuid, { provider: p, account: a }] as const),
+        ),
+      );
+
       const matched: Record<string, unknown>[] = [];
       for (const rawRow of rows as StoredRecordRow[]) {
         const data = decryptRecordRow(rawRow, caller);
@@ -642,6 +668,47 @@ async function executeMcpTool(
           ];
           if (!haystacks.some((h) => h.toLowerCase().includes(q))) continue;
         }
+        let billingSummary: Record<string, unknown> | null = null;
+        if (snapshot && data.infraBilling) {
+          const svc = data.infraBilling.serviceUuid
+            ? (serviceById.get(data.infraBilling.serviceUuid) ?? null)
+            : null;
+          const accEntry = data.infraBilling.accountUuid
+            ? (accountById.get(data.infraBilling.accountUuid) ?? null)
+            : svc?.accountUuid
+              ? (accountById.get(svc.accountUuid) ?? null)
+              : null;
+          if (svc || accEntry) {
+            billingSummary = {
+              providerName:
+                svc?.providerName ?? accEntry?.provider.name ?? null,
+              ...(svc
+                ? {
+                    serviceName: svc.name,
+                    cost: svc.cost,
+                    currency: svc.currency,
+                    period: svc.period,
+                    nextBillingAt: svc.nextBillingAt,
+                    isActive: svc.isActive,
+                    severity: svc.severity,
+                    daysUntil: svc.daysUntil,
+                    daysOverdue: svc.daysOverdue,
+                  }
+                : {}),
+              ...(accEntry
+                ? {
+                    accountLabel: accEntry.account.label,
+                    balance: accEntry.account.balance,
+                    balanceCurrency: accEntry.account.balanceCurrency,
+                    runwayDaysLeft: accEntry.account.runwayDaysLeft,
+                    runwaySeverity: accEntry.account.runwaySeverity,
+                    lastSyncError: accEntry.account.lastSyncError,
+                  }
+                : {}),
+            };
+          }
+        }
+
         matched.push({
           id: rawRow.id,
           version: rawRow.version,
@@ -657,6 +724,7 @@ async function executeMcpTool(
           hasTotp: Boolean(data.totp?.secret),
           fieldNames: data.fields.map((f) => f.name),
           infraBilling: data.infraBilling,
+          ...(args.includeBillingSummary ? { billingSummary } : {}),
           updatedAt: rawRow.updated_at.toISOString(),
           deletedAt: rawRow.deleted_at ? rawRow.deleted_at.toISOString() : null,
         });

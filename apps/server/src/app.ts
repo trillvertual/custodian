@@ -37,6 +37,7 @@ export async function buildApp(
             "req.headers.cookie",
             "req.headers.authorization",
             "req.headers['x-custodian-ticket']",
+            "req.headers['x-custodian-integration-key']",
             "res.headers.set-cookie",
           ],
           serializers: {

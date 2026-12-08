@@ -15,6 +15,7 @@ import {
   parseApiToken,
   randomKey,
   ready,
+  stripTrailingSlashes,
   uuid,
   type ApiTokenScope,
   type ApiTokenSummary,
@@ -99,7 +100,7 @@ export async function createEnvInjectionTicket({
       expiresAt: now + ENV_TICKET_TTL_MS,
       box,
     });
-    const endpoint = `${config.origin.replace(/\/+$/, "")}/api/mcp/env`;
+    const endpoint = `${stripTrailingSlashes(config.origin)}/api/mcp/env`;
     const command =
       format === "shell"
         ? `eval "$(curl -fsSL -X POST '${endpoint}' -H 'X-Custodian-Ticket: ${ticket}')"`
@@ -153,13 +154,16 @@ export async function authenticateApiToken(
 ): Promise<AuthenticatedApiToken> {
   await ready;
   const header = req.headers.authorization;
-  if (!header || !/^Bearer\s+/i.test(header)) {
+  if (
+    typeof header !== "string" ||
+    header.slice(0, 7).toLowerCase() !== "bearer "
+  ) {
     throw new HttpError(
       401,
       "Укажите заголовок Authorization: Bearer <токен>.",
     );
   }
-  const raw = header.replace(/^Bearer\s+/i, "").trim();
+  const raw = header.slice(7).trim();
   const parsed = parseApiToken(raw);
   if (!parsed) {
     throw new HttpError(401, "Недействительный API-токен.");
@@ -223,12 +227,24 @@ export async function authenticateApiToken(
 }
 
 export function sanitizeEnvVarSuffix(name: string): string {
-  return name
-    .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 48);
+  const upper = name.trim().toUpperCase();
+  let out = "";
+  let prevUnderscore = true;
+  for (let i = 0; i < upper.length && out.length < 48; i += 1) {
+    const code = upper.charCodeAt(i);
+    const isAlphaNum = (code >= 65 && code <= 90) || (code >= 48 && code <= 57);
+    if (isAlphaNum) {
+      out += upper[i]!;
+      prevUnderscore = false;
+    } else if (!prevUnderscore) {
+      out += "_";
+      prevUnderscore = true;
+    }
+  }
+  if (out.endsWith("_")) {
+    out = out.slice(0, -1);
+  }
+  return out;
 }
 
 export function registerTokenRoutes(app: FastifyInstance, db: Database) {

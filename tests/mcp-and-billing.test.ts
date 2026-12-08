@@ -18,12 +18,15 @@ import {
   resolveRecordBillingDetails,
   type InfraBillingSnapshot,
 } from "../apps/web/src/lib/infra-billing.ts";
+import { matchesRecordQuery } from "../apps/web/src/lib/record-meta.ts";
 import {
   createApiTokenMaterial,
   createIdentity,
   createRecovery,
   decryptJson,
+  deriveInfraBillingKey,
   deriveLoginSecret,
+  encode,
   encryptJson,
   openApiTokenVaultKey,
   openInfraBillingConfig,
@@ -73,6 +76,7 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
     body?: unknown,
     who: "owner" | "admin" = "owner",
+    extraHeaders?: Record<string, string>,
   ) {
     return app.inject({
       method,
@@ -82,6 +86,7 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         cookie: who === "owner" ? ownerCookie : adminCookie,
         "x-csrf-token": who === "owner" ? ownerCsrf : adminCsrf,
+        ...extraHeaders,
       },
       payload: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -918,12 +923,31 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     expect(rawInt).not.toContain(mockBillingUrl);
     expect(rawInt).not.toContain(mockState.expectedBearer);
 
+    // Missing or invalid X-Custodian-Integration-Key header is rejected with 401.
+    expect(
+      (
+        await sessionSend(
+          "/integrations/infra-billing/snapshot",
+          "POST",
+          undefined,
+        )
+      ).statusCode,
+    ).toBe(401);
+
+    const integrationHeaders = {
+      "x-custodian-integration-key": encode(
+        deriveInfraBillingKey(vaultKey, vaultId, 1),
+      ),
+    };
+
     // Verify HTTP redirects from infra-billing are blocked (redirect: "error").
     mockState.redirectNext = true;
     const redirectSnap = await sessionSend(
       "/integrations/infra-billing/snapshot",
       "POST",
-      cfg,
+      undefined,
+      "owner",
+      integrationHeaders,
     );
     expect(redirectSnap.statusCode).toBe(502);
 
@@ -931,7 +955,9 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     const snapRes = await sessionSend(
       "/integrations/infra-billing/snapshot",
       "POST",
-      cfg,
+      undefined,
+      "owner",
+      integrationHeaders,
     );
     expect(snapRes.statusCode).toBe(200);
     const snapshot = snapRes.json() as InfraBillingSnapshot;
@@ -994,6 +1020,29 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
         decryptedRecords[0]!.data.infraBilling,
       ).length,
     ).toBe(4);
+    expect(matchesRecordQuery(decryptedRecords[0]!, "cloudflare")).toBe(true);
+
+    // MCP search_records with includeBillingSummary attaches live billingSummary without secrets!
+    const enrichedSearch = await mcpCall(fullMat.rawToken, {
+      jsonrpc: "2.0",
+      id: 19,
+      method: "tools/call",
+      params: {
+        name: "search_records",
+        arguments: {
+          query: "Cloudflare",
+          includeBillingSummary: true,
+        },
+      },
+    });
+    const enrichedText = enrichedSearch.json().result.content[0].text as string;
+    expect(enrichedText).not.toContain("rotated-test-value");
+    const enrichedData = JSON.parse(enrichedText);
+    expect(enrichedData.records[0].billingSummary).toMatchObject({
+      providerName: "Cloudflare Edge",
+      accountLabel: "DNS",
+      lastSyncError: "Token expired (401)",
+    });
 
     // MCP infra_billing_overview cross-references the linked Custodian record.
     const overviewMcp = await mcpCall(fullMat.rawToken, {
@@ -1051,7 +1100,6 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
       "/integrations/infra-billing/push",
       "POST",
       {
-        config: cfg,
         recordId: cloudflareRecordId,
         record: {
           url: "https://console.hetzner.cloud",
@@ -1068,6 +1116,8 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
           triggerSync: true,
         },
       },
+      "owner",
+      integrationHeaders,
     );
     expect(webPush.statusCode).toBe(200);
     expect(webPush.json().providerUuid).toBe(

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  deriveInfraBillingKey,
+  encode,
+  erase,
   infraBillingProviderKindSchema,
   openInfraBillingConfig,
   sealInfraBillingConfig,
+  stripTrailingSlashes,
   type DecryptedRecord,
   type Encrypted,
   type InfraBillingConfig,
@@ -530,6 +534,25 @@ export function useInfraBilling(store: VaultStore) {
 
   const mounted = useRef(true);
   const generation = useRef(0);
+  const storedBoxRef = useRef<{ epoch: number; box: Encrypted } | null>(null);
+
+  const getIntegrationHeaders = useCallback((): Record<string, string> => {
+    const currentKeys = store.keys.current;
+    const session = store.session;
+    if (!currentKeys || !session) {
+      throw new Error("Хранилище заблокировано.");
+    }
+    const subkey = deriveInfraBillingKey(
+      currentKeys.vaultKey,
+      session.user.vaultId,
+      session.user.epoch,
+    );
+    try {
+      return { "X-Custodian-Integration-Key": encode(subkey) };
+    } finally {
+      erase(subkey);
+    }
+  }, [store.keys, store.session]);
 
   useEffect(() => {
     mounted.current = true;
@@ -541,17 +564,18 @@ export function useInfraBilling(store: VaultStore) {
 
   const fetchSnapshotWithConfig = useCallback(
     async (
-      cfg: InfraBillingConfig,
       attempt = ++generation.current,
       currentKeys = store.keys.current,
     ) => {
       setRefreshing(true);
       setError("");
       try {
+        const headers = getIntegrationHeaders();
         const snap = await api<InfraBillingSnapshot>(
           "/integrations/infra-billing/snapshot",
           "POST",
-          cfg,
+          undefined,
+          headers,
         );
         if (
           mounted.current &&
@@ -581,7 +605,7 @@ export function useInfraBilling(store: VaultStore) {
         }
       }
     },
-    [store.keys],
+    [store.keys, getIntegrationHeaders],
   );
 
   const reload = useCallback(async () => {
@@ -612,6 +636,7 @@ export function useInfraBilling(store: VaultStore) {
         return;
       }
       if (!stored.configured) {
+        storedBoxRef.current = null;
         setConfigured(false);
         setConfig(null);
         setSnapshot(null);
@@ -625,11 +650,12 @@ export function useInfraBilling(store: VaultStore) {
         session.user.vaultId,
         stored.epoch,
       );
+      storedBoxRef.current = { epoch: stored.epoch, box: stored.box };
       setConfigured(true);
       setConfig(decrypted);
       setUpdatedAt(stored.updatedAt);
       setUpdatedByName(stored.updatedByName);
-      await fetchSnapshotWithConfig(decrypted, attempt, currentKeys);
+      await fetchSnapshotWithConfig(attempt, currentKeys);
     } catch (e) {
       if (
         mounted.current &&
@@ -669,7 +695,7 @@ export function useInfraBilling(store: VaultStore) {
 
   const refreshSnapshot = useCallback(async () => {
     if (!config) return null;
-    return fetchSnapshotWithConfig(config);
+    return fetchSnapshotWithConfig();
   }, [config, fetchSnapshotWithConfig]);
 
   const saveConfig = useCallback(
@@ -680,18 +706,10 @@ export function useInfraBilling(store: VaultStore) {
         throw new Error("Хранилище заблокировано.");
       }
       const cleanConfig: InfraBillingConfig = {
-        baseUrl: baseUrl.trim().replace(/\/+$/, ""),
+        baseUrl: stripTrailingSlashes(baseUrl.trim()),
         apiToken: apiToken.trim(),
       };
-      // Verify connectivity and permissions before sealing into vault_integrations.
-      const snap = await api<InfraBillingSnapshot>(
-        "/integrations/infra-billing/snapshot",
-        "POST",
-        cleanConfig,
-      );
-      if (store.keys.current !== currentKeys) {
-        throw new Error("Хранилище было заблокировано.");
-      }
+      const previousStored = storedBoxRef.current;
       const box = sealInfraBillingConfig(
         cleanConfig,
         currentKeys.vaultKey,
@@ -704,8 +722,32 @@ export function useInfraBilling(store: VaultStore) {
         epoch: session.user.epoch,
         box,
       });
+
+      let snap: InfraBillingSnapshot;
+      try {
+        snap = await api<InfraBillingSnapshot>(
+          "/integrations/infra-billing/snapshot",
+          "POST",
+          undefined,
+          getIntegrationHeaders(),
+        );
+      } catch (err) {
+        // Restore previous persisted state if verification fails.
+        try {
+          if (previousStored && previousStored.epoch === session.user.epoch) {
+            await api("/integrations/infra-billing", "PUT", previousStored);
+          } else {
+            await api("/integrations/infra-billing", "DELETE");
+          }
+        } catch {
+          // Best-effort rollback.
+        }
+        throw err;
+      }
+
       if (mounted.current && store.keys.current === currentKeys) {
         generation.current += 1;
+        storedBoxRef.current = { epoch: session.user.epoch, box };
         setConfigured(true);
         setConfig(cleanConfig);
         setSnapshot(snap);
@@ -715,13 +757,14 @@ export function useInfraBilling(store: VaultStore) {
       }
       return snap;
     },
-    [store.keys, store.session],
+    [store.keys, store.session, getIntegrationHeaders],
   );
 
   const disconnect = useCallback(async () => {
     await api("/integrations/infra-billing", "DELETE");
     if (mounted.current) {
       generation.current += 1;
+      storedBoxRef.current = null;
       setConfigured(false);
       setConfig(null);
       setSnapshot(null);
@@ -740,6 +783,7 @@ export function useInfraBilling(store: VaultStore) {
     updatedByName,
     config,
     snapshot,
+    getIntegrationHeaders,
     reload,
     refreshSnapshot,
     saveConfig,

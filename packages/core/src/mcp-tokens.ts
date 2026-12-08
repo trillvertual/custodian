@@ -171,6 +171,31 @@ export function openApiTokenVaultKey({
   }
 }
 
+export function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+export function deriveInfraBillingKey(
+  vaultKey: Uint8Array,
+  vaultId: string,
+  epoch: number,
+): Uint8Array {
+  if (vaultKey.length !== 32) {
+    throw new Error("Недействительный ключ хранилища.");
+  }
+  return sodium.crypto_generichash(
+    32,
+    sodium.from_string(
+      `custodian:integration-subkey:v1:infra-billing:${vaultId}:${epoch}`,
+    ),
+    vaultKey,
+  );
+}
+
 export function sealInfraBillingConfig(
   config: InfraBillingConfig,
   vaultKey: Uint8Array,
@@ -178,13 +203,36 @@ export function sealInfraBillingConfig(
   epoch: number,
 ): Encrypted {
   const parsed = infraBillingConfigSchema.parse({
-    baseUrl: config.baseUrl.trim().replace(/\/+$/, ""),
+    baseUrl: stripTrailingSlashes(config.baseUrl.trim()),
     apiToken: config.apiToken.trim(),
   });
-  return encryptJson(
-    parsed,
-    vaultKey,
-    integrationContext(vaultId, "infra-billing", epoch),
+  const subkey = deriveInfraBillingKey(vaultKey, vaultId, epoch);
+  try {
+    return encryptJson(
+      parsed,
+      subkey,
+      integrationContext(vaultId, "infra-billing", epoch),
+    );
+  } finally {
+    erase(subkey);
+  }
+}
+
+export function openInfraBillingConfigWithSubkey(
+  box: Encrypted,
+  subkey: Uint8Array,
+  vaultId: string,
+  epoch: number,
+): InfraBillingConfig {
+  if (subkey.length !== 32) {
+    throw new Error("Недействительный ключ интеграции.");
+  }
+  return infraBillingConfigSchema.parse(
+    decryptJson(
+      box,
+      subkey,
+      integrationContext(vaultId, "infra-billing", epoch),
+    ),
   );
 }
 
@@ -194,11 +242,10 @@ export function openInfraBillingConfig(
   vaultId: string,
   epoch: number,
 ): InfraBillingConfig {
-  return infraBillingConfigSchema.parse(
-    decryptJson(
-      box,
-      vaultKey,
-      integrationContext(vaultId, "infra-billing", epoch),
-    ),
-  );
+  const subkey = deriveInfraBillingKey(vaultKey, vaultId, epoch);
+  try {
+    return openInfraBillingConfigWithSubkey(box, subkey, vaultId, epoch);
+  } finally {
+    erase(subkey);
+  }
 }

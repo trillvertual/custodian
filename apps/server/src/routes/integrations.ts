@@ -1,11 +1,16 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
+  b64,
+  decode,
   encryptedSchema,
+  erase,
   externalUuid,
-  infraBillingConfigSchema,
   infraBillingProviderKindSchema,
+  openInfraBillingConfigWithSubkey,
+  ready,
   type Encrypted,
+  type InfraBillingConfig,
 } from "../../../../packages/core/src/index.ts";
 import { lockVault, transaction, type Database } from "../db.ts";
 import { HttpError, active, audit } from "../http.ts";
@@ -41,6 +46,51 @@ const pushRecordPayloadSchema = z
       .default([]),
   })
   .strict();
+
+async function loadVaultInfraBillingConfig(
+  req: FastifyRequest,
+  db: Database,
+): Promise<InfraBillingConfig> {
+  await ready;
+  const rawHeader = req.headers["x-custodian-integration-key"];
+  const parsedKey = b64.length(43).safeParse(rawHeader);
+  if (!parsedKey.success) {
+    throw new HttpError(401, "Недействительный ключ интеграции.");
+  }
+
+  let subkey: Uint8Array | null = null;
+  try {
+    subkey = decode(parsedKey.data);
+    if (subkey.length !== 32) {
+      throw new HttpError(401, "Недействительный ключ интеграции.");
+    }
+    const { rows } = await db.query(
+      `SELECT i.box, i.epoch, v.id AS vault_id
+       FROM vault_integrations i
+       JOIN vaults v ON v.id = i.vault_id
+       WHERE i.kind = 'infra-billing' AND i.epoch = v.epoch`,
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new HttpError(400, "Интеграция с infra-billing не настроена.");
+    }
+    try {
+      return openInfraBillingConfigWithSubkey(
+        row.box as Encrypted,
+        subkey,
+        row.vault_id as string,
+        row.epoch as number,
+      );
+    } catch {
+      throw new HttpError(
+        401,
+        "Не удалось расшифровать настройки infra-billing. Разблокируйте хранилище заново.",
+      );
+    }
+  } finally {
+    erase(subkey);
+  }
+}
 
 export function registerIntegrationRoutes(app: FastifyInstance, db: Database) {
   app.get("/api/integrations/infra-billing", async (req) => {
@@ -127,18 +177,18 @@ export function registerIntegrationRoutes(app: FastifyInstance, db: Database) {
     return { ok: true };
   });
 
-  // Stateless SSRF-safe proxy: browser decrypts config with vaultKey and forwards it for a live snapshot.
+  // Unseals stored vault_integrations row in memory with the narrow integration subkey.
   app.post("/api/integrations/infra-billing/snapshot", async (req) => {
     active(req);
-    const cfg = infraBillingConfigSchema.parse(req.body);
+    const cfg = await loadVaultInfraBillingConfig(req, db);
     return fetchInfraBillingSnapshot(cfg);
   });
 
   app.post("/api/integrations/infra-billing/push", async (req) => {
     const a = active(req);
+    const cfg = await loadVaultInfraBillingConfig(req, db);
     const input = z
       .object({
-        config: infraBillingConfigSchema,
         recordId: z.uuid().optional(),
         record: pushRecordPayloadSchema,
         target: z.discriminatedUnion("mode", [
@@ -171,7 +221,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, db: Database) {
       input.target.providerKind,
     );
     const result = await pushCredentialsToInfraBilling(
-      input.config,
+      cfg,
       input.target.mode === "update-account"
         ? {
             mode: "update-account",
