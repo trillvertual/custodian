@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-11
+
+- Контейнерный runtime-слой `Dockerfile` переведён с `node:22-bookworm-slim` на минимальный `node:22-alpine` с `apk upgrade --no-cache` и удалением пакетных менеджеров, что устраняет ~100 OS-CVE Debian Bookworm (включая `HIGH CVE-2026-136270` в `glibc 2.36`); в `compose.yaml` обновлён fallback-тег `CUSTODIAN_IMAGE`.
+- Усилена SSRF-защита интеграции с `infra-billing`: добавлен 128-битный парсер IPv6 (закрыты обходы через hex-представление IPv4-mapped `::ffff:a9fe:a9fe` / `::ffff:7f00:1`, несжатый `::1`/`::`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16` и zone-ID), устранена гонка DNS rebinding за счёт привязки сокета `node:http`/`node:https` к проверенному IP через custom `lookup`, а `baseUrl` и `loginUrl` ограничены протоколами `http:`/`https:`.
+- Усилены аутентификация, отзыв сессий и защита MCP без изменения UX: удаление Passkey теперь отзывает остальные сессии этого Passkey (плюс лимит 20 Passkey на пользователя), `passkey/verify` и мутирующие auth-маршруты обёрнуты в транзакции с `lockRecentActor`, блокировка и ротация участника очищают его `trusted_devices` и `api_tokens`, проверка CSRF и API-токена переведена на constant-time/dummy-KDF, `clearCookie` передаёт полные флаги для `__Host-vault-session`, добавлена автоочистка протухших `sessions`/`flows`/`invites`, лимит JSON-RPC batch (`20`) и отдельные rate-limit для `/api/mcp` (`120/мин`) и `/api/mcp/env` (`30/мин`).
+
 ## [0.6.0] - 2026-12-08
 
 - Добавлен удалённый stateless Streamable HTTP MCP-сервер (`POST /api/mcp`, JSON-RPC 2.0) с сохранением zero-knowledge модели хранения в PostgreSQL: браузер выпускает API-токены `cst_<uuid>.<secret>` с уровнем доступа `read` или `full`, выводит `BLAKE2b`-verifier (на сервере хранится `scrypt`-хеш со случайной солью) и отдельным ключом с доменным разделением запечатывает `vaultKey` в `api_tokens.box` (`XChaCha20-Poly1305`). Сервер расшифровывает ключ только в оперативной памяти на время запроса и затирает буфер в `finally`.
