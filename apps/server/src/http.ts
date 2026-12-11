@@ -102,6 +102,7 @@ export async function insertSession(
 ) {
   const raw = token();
   const csrf = token();
+  await db.query("DELETE FROM sessions WHERE expires_at<=now()");
   await db.query(
     "INSERT INTO sessions(token_hash,user_id,csrf,method,credential_id,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '12 hours')",
     [hash(raw), userId, csrf, method, credentialId],
@@ -124,7 +125,12 @@ export function respondWithSession(
 }
 
 export function clearSessionCookie(reply: FastifyReply) {
-  reply.clearCookie(sessionCookieName(), { path: "/" });
+  reply.clearCookie(sessionCookieName(), {
+    path: "/",
+    httpOnly: true,
+    secure: config.secure,
+    sameSite: "lax",
+  });
 }
 
 export async function makeSession(
@@ -200,6 +206,7 @@ export async function newFlow(
   minutes = 5,
 ) {
   const raw = token();
+  await db.query("DELETE FROM flows WHERE expires_at<=now()");
   await db.query(
     "INSERT INTO flows(token_hash,purpose,payload,expires_at) VALUES($1,$2,$3,now()+$4*interval '1 minute')",
     [hash(raw), purpose, JSON.stringify(payload), minutes],

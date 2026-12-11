@@ -35,11 +35,16 @@ export function registerMemberRoutes(app: FastifyInstance, db: Database) {
     const a = owner(req);
     recent(req);
     const raw = token();
-    await db.query(
-      "INSERT INTO invites(token_hash,created_by,expires_at) VALUES($1,$2,now()+interval '24 hours')",
-      [hash(raw), a.user.id],
-    );
-    await audit(db, a.user.id, "member.invited");
+    await transaction(db, async (c) => {
+      await lockVault(c);
+      await lockRecentActor(c, a, true);
+      await c.query("DELETE FROM invites WHERE expires_at<=now()");
+      await c.query(
+        "INSERT INTO invites(token_hash,created_by,expires_at) VALUES($1,$2,now()+interval '24 hours')",
+        [hash(raw), a.user.id],
+      );
+      await audit(c, a.user.id, "member.invited");
+    });
     return {
       url: `${config.origin}/?invite=${raw}`,
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
@@ -150,6 +155,8 @@ export function registerMemberRoutes(app: FastifyInstance, db: Database) {
       if (!result.rowCount)
         throw new HttpError(404, "Администратор не найден.");
       await c.query("DELETE FROM sessions WHERE user_id=$1", [id]);
+      await c.query("DELETE FROM trusted_devices WHERE user_id=$1", [id]);
+      await c.query("DELETE FROM api_tokens WHERE user_id=$1", [id]);
       await audit(c, a.user.id, "member.suspended", id);
       return { ok: true };
     });

@@ -206,6 +206,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
       .parse(req.body);
     const pw = await passwordHash(input.loginSecret);
     await transaction(db, async (c) => {
+      await lockRecentActor(c, a);
       const current = (
         await c.query("SELECT identity FROM users WHERE id=$1 FOR UPDATE", [
           a.user.id,
@@ -234,7 +235,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
   app.delete("/api/auth/password", async (req) => {
     const a = recent(req);
     await transaction(db, async (c) => {
-      await c.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [a.user.id]);
+      await lockRecentActor(c, a);
       const alternatives = (
         await c.query(
           "SELECT 1 FROM credentials WHERE user_id=$1 AND prf_wrap IS NOT NULL",
@@ -318,6 +319,17 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
     const info = result.registrationInfo;
     await transaction(db, async (c) => {
       await lockRecentActor(c, a);
+      const count = (
+        await c.query(
+          "SELECT count(*)::int AS n FROM credentials WHERE user_id=$1",
+          [a.user.id],
+        )
+      ).rows[0].n;
+      if (count >= 20)
+        throw new HttpError(
+          400,
+          "Можно подключить до 20 Passkey. Сначала удалите неиспользуемый.",
+        );
       await c.query(
         "INSERT INTO credentials(id,user_id,public_key,counter,transports,device_type,backed_up,prf_wrap) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
         [
@@ -395,14 +407,29 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
       });
       if (!result.verified)
         throw new HttpError(401, "Не удалось проверить Passkey.");
-      const updated = await db.query(
-        "UPDATE credentials SET counter=$1 WHERE id=$2 AND counter=$3",
-        [result.authenticationInfo.newCounter, row.id, row.counter],
-      );
-      if (!updated.rowCount)
-        throw new HttpError(401, "Passkey изменился. Повторите вход.");
-      await audit(db, row.user_id, "auth.login", null, { method: "passkey" });
-      return makeSession(db, reply, row.user_id, "passkey", row.id);
+      const session = await transaction(db, async (c) => {
+        const currentUser = (
+          await c.query("SELECT status FROM users WHERE id=$1 FOR UPDATE", [
+            row.user_id,
+          ])
+        ).rows[0];
+        if (!currentUser || currentUser.status === "suspended") return null;
+        const updated = await c.query(
+          "UPDATE credentials SET counter=$1 WHERE id=$2 AND user_id=$3 AND counter=$4",
+          [
+            result.authenticationInfo.newCounter,
+            row.id,
+            row.user_id,
+            row.counter,
+          ],
+        );
+        if (!updated.rowCount)
+          throw new HttpError(401, "Passkey изменился. Повторите вход.");
+        await audit(c, row.user_id, "auth.login", null, { method: "passkey" });
+        return insertSession(c, row.user_id, "passkey", row.id);
+      });
+      if (!session) throw new HttpError(401, "Passkey не зарегистрирован.");
+      return respondWithSession(reply, session);
     },
   );
 
@@ -412,11 +439,14 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
       .object({ id: b64, wrap: encryptedSchema })
       .strict()
       .parse(req.body);
-    const result = await db.query(
-      "UPDATE credentials SET prf_wrap=$1 WHERE id=$2 AND user_id=$3",
-      [input.wrap, input.id, a.user.id],
-    );
-    if (!result.rowCount) throw new HttpError(404, "Passkey не найден.");
+    await transaction(db, async (c) => {
+      await lockRecentActor(c, a);
+      const result = await c.query(
+        "UPDATE credentials SET prf_wrap=$1 WHERE id=$2 AND user_id=$3",
+        [input.wrap, input.id, a.user.id],
+      );
+      if (!result.rowCount) throw new HttpError(404, "Passkey не найден.");
+    });
     return { ok: true };
   });
 
@@ -424,6 +454,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
     const a = recent(req);
     const id = z.object({ id: b64 }).parse(req.params).id;
     await transaction(db, async (c) => {
+      await lockRecentActor(c, a);
       const current = (
         await c.query(
           "SELECT password_hash,password_login_version FROM users WHERE id=$1 FOR UPDATE",
@@ -444,6 +475,10 @@ export function registerAuthRoutes(app: FastifyInstance, db: Database) {
           400,
           "Нельзя удалить последний способ входа и открытия хранилища.",
         );
+      await c.query(
+        "DELETE FROM sessions WHERE user_id=$1 AND credential_id=$2 AND token_hash<>$3",
+        [a.user.id, id, a.sessionHash],
+      );
       await c.query("DELETE FROM credentials WHERE user_id=$1 AND id=$2", [
         a.user.id,
         id,

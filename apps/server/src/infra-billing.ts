@@ -1,4 +1,6 @@
 import { lookup } from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
 import {
   infraBillingConfigSchema,
@@ -98,12 +100,85 @@ export type InfraBillingSnapshot = {
   services: InfraBillingServiceSummary[];
 };
 
-function parseIpv4(ip: string): number[] | null {
+function parseIpv4(ip: string): [number, number, number, number] | null {
   const parts = ip.split(".");
   if (parts.length !== 4) return null;
-  const nums = parts.map((p) => Number(p));
+  const nums = parts.map((p) => {
+    if (!/^[0-9]{1,3}$/.test(p)) return -1;
+    return Number(p);
+  });
   if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-  return nums;
+  return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
+}
+
+function isBlockedIpv4(
+  v4: [number, number, number, number],
+  allowPrivate: boolean,
+): boolean {
+  const [a, b, c, d] = v4;
+  // Always block unspecified, link-local / cloud metadata, and multicast/broadcast.
+  if (a === 0) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 100 && b === 100 && c === 100 && d === 200) return true;
+  if (a >= 224) return true;
+  if (!allowPrivate) {
+    if (a === 127) return true;
+    if (a === 10) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
+
+function parseIpv6Groups(raw: string): number[] | null {
+  const zoneIdx = raw.indexOf("%");
+  const ip = (zoneIdx === -1 ? raw : raw.slice(0, zoneIdx)).toLowerCase();
+  if (!ip.includes(":")) return null;
+
+  let expanded = ip;
+  const lastColon = expanded.lastIndexOf(":");
+  const tail = expanded.slice(lastColon + 1);
+  if (tail.includes(".")) {
+    const v4 = parseIpv4(tail);
+    if (!v4) return null;
+    const hi = ((v4[0] << 8) | v4[1]).toString(16);
+    const lo = ((v4[2] << 8) | v4[3]).toString(16);
+    expanded = `${expanded.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = expanded.split("::");
+  if (halves.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const parts = side.split(":");
+    const out: number[] = [];
+    for (const part of parts) {
+      if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+      out.push(Number.parseInt(part, 16));
+    }
+    return out;
+  };
+
+  if (halves.length === 1) {
+    const groups = parseSide(halves[0]!);
+    return groups && groups.length === 8 ? groups : null;
+  }
+
+  const left = parseSide(halves[0]!);
+  const right = parseSide(halves[1]!);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...Array<number>(missing).fill(0), ...right];
+}
+
+function groupsToIpv4(
+  hi: number,
+  lo: number,
+): [number, number, number, number] {
+  return [(hi >>> 8) & 0xff, hi & 0xff, (lo >>> 8) & 0xff, lo & 0xff];
 }
 
 export function isBlockedIntegrationIp(
@@ -112,47 +187,111 @@ export function isBlockedIntegrationIp(
     process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
 ): boolean {
   const normalized = ip.trim().toLowerCase();
-  if (normalized.startsWith("::ffff:")) {
-    return isBlockedIntegrationIp(normalized.slice(7), allowPrivate);
-  }
   const v4 = parseIpv4(normalized);
   if (v4) {
-    const [a, b] = [v4[0]!, v4[1]!];
-    // Always block unspecified, link-local / cloud metadata, and multicast/broadcast.
-    if (a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 100 && b === 100 && v4[2] === 100 && v4[3] === 200) return true;
-    if (a >= 224) return true;
-    if (!allowPrivate) {
-      if (a === 127) return true;
-      if (a === 10) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true;
-    }
-    return false;
+    return isBlockedIpv4(v4, allowPrivate);
   }
 
-  // IPv6 checks
-  if (normalized === "::") return true;
-  // Link-local fe80::/10 and AWS EC2 metadata fd00:ec2::254
-  if (/^fe[89ab][0-9a-f]:/.test(normalized)) return true;
-  if (normalized === "fd00:ec2::254") return true;
-  // Multicast ff00::/8
-  if (normalized.startsWith("ff")) return true;
-  if (!allowPrivate) {
-    if (normalized === "::1") return true;
-    // Unique local fc00::/7
-    if (/^f[cd][0-9a-f]{2}:/.test(normalized)) return true;
+  const g = parseIpv6Groups(normalized);
+  if (!g) return true;
+
+  const isAllZero = g.every((x) => x === 0);
+  if (isAllZero) return true; // ::
+
+  // IPv4-mapped ::ffff:0:0/96 (covers both ::ffff:127.0.0.1 and ::ffff:7f00:1)
+  if (
+    g[0] === 0 &&
+    g[1] === 0 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0xffff
+  ) {
+    return isBlockedIpv4(groupsToIpv4(g[6]!, g[7]!), allowPrivate);
   }
+  // IPv4-translated ::ffff:0:0:0/96
+  if (
+    g[0] === 0 &&
+    g[1] === 0 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0xffff &&
+    g[5] === 0
+  ) {
+    return isBlockedIpv4(groupsToIpv4(g[6]!, g[7]!), allowPrivate);
+  }
+  // NAT64 well-known prefix 64:ff9b::/96
+  if (
+    g[0] === 0x0064 &&
+    g[1] === 0xff9b &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0
+  ) {
+    return isBlockedIpv4(groupsToIpv4(g[6]!, g[7]!), allowPrivate);
+  }
+  // 6to4 prefix 2002::/16 embeds IPv4 in groups 1 and 2
+  if (g[0] === 0x2002) {
+    return isBlockedIpv4(groupsToIpv4(g[1]!, g[2]!), allowPrivate);
+  }
+  // Loopback ::1
+  const isLoopback =
+    g[0] === 0 &&
+    g[1] === 0 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0 &&
+    g[6] === 0 &&
+    g[7] === 1;
+  if (isLoopback) return !allowPrivate;
+  // Deprecated IPv4-compatible ::/96 (excluding :: and ::1 handled above)
+  if (
+    g[0] === 0 &&
+    g[1] === 0 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0
+  ) {
+    return isBlockedIpv4(groupsToIpv4(g[6]!, g[7]!), allowPrivate);
+  }
+  // Link-local fe80::/10
+  if ((g[0]! & 0xffc0) === 0xfe80) return true;
+  // AWS EC2 IPv6 metadata fd00:ec2::254
+  if (
+    g[0] === 0xfd00 &&
+    g[1] === 0x0ec2 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0 &&
+    g[6] === 0 &&
+    g[7] === 0x0254
+  ) {
+    return true;
+  }
+  // Multicast ff00::/8
+  if ((g[0]! & 0xff00) === 0xff00) return true;
+  // Discard prefix 100::/64
+  if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+  // Unique local fc00::/7
+  if (!allowPrivate && (g[0]! & 0xfe00) === 0xfc00) return true;
   return false;
 }
 
-export async function validateInfraBillingBaseUrl(
+type ResolvedEndpoint = {
+  baseUrl: string;
+  address: string;
+  family: 4 | 6;
+};
+
+async function resolveValidatedInfraBillingUrl(
   rawUrl: string,
   allowPrivate = config.allowPrivateIntegrationUrls ||
     process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
-): Promise<string> {
+): Promise<ResolvedEndpoint> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -190,15 +329,20 @@ export async function validateInfraBillingBaseUrl(
     );
   }
 
-  if (isIP(host)) {
+  let address: string;
+  let family: 4 | 6;
+  const ipVersion = isIP(host);
+  if (ipVersion) {
     if (isBlockedIntegrationIp(host, allowPrivate)) {
       throw new HttpError(
         400,
         "Адрес infra-billing заблокирован защитой от SSRF.",
       );
     }
+    address = host;
+    family = ipVersion as 4 | 6;
   } else {
-    let addresses: { address: string }[];
+    let addresses: { address: string; family: number }[];
     try {
       addresses = await lookup(host, { all: true, verbatim: true });
     } catch {
@@ -218,9 +362,120 @@ export async function validateInfraBillingBaseUrl(
         "Адрес infra-billing указывает на запрещённую внутреннюю сеть.",
       );
     }
+    address = addresses[0]!.address;
+    family = addresses[0]!.family === 6 ? 6 : 4;
   }
 
-  return stripTrailingSlashes(`${parsed.origin}${parsed.pathname}`);
+  return {
+    baseUrl: stripTrailingSlashes(`${parsed.origin}${parsed.pathname}`),
+    address,
+    family,
+  };
+}
+
+export async function validateInfraBillingBaseUrl(
+  rawUrl: string,
+  allowPrivate = config.allowPrivateIntegrationUrls ||
+    process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
+): Promise<string> {
+  return (await resolveValidatedInfraBillingUrl(rawUrl, allowPrivate)).baseUrl;
+}
+
+function pinnedHttpRequest(
+  targetUrl: URL,
+  endpoint: ResolvedEndpoint,
+  init: {
+    method: "GET" | "POST" | "PATCH";
+    headers: Record<string, string>;
+    body?: string;
+  },
+): Promise<{ statusCode: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const transport = targetUrl.protocol === "https:" ? https : http;
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    let settled = false;
+    const finishError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const req = transport.request(
+      targetUrl,
+      {
+        method: init.method,
+        headers: init.headers,
+        signal,
+        lookup: (_hostname, options, callback) => {
+          if (typeof options === "object" && options?.all) {
+            callback(null, [
+              { address: endpoint.address, family: endpoint.family },
+            ]);
+          } else {
+            callback(null, endpoint.address, endpoint.family);
+          }
+        },
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        if (statusCode >= 300 && statusCode < 400) {
+          res.resume();
+          req.destroy();
+          finishError(
+            new HttpError(
+              502,
+              "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
+            ),
+          );
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on("data", (chunk: Buffer) => {
+          total += chunk.byteLength;
+          if (total > MAX_RESPONSE_BYTES) {
+            res.destroy();
+            req.destroy();
+            finishError(
+              new HttpError(502, "Ответ infra-billing превышает лимит 2 МиБ."),
+            );
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("error", () => {
+          finishError(
+            new HttpError(
+              502,
+              "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
+            ),
+          );
+        });
+        res.on("end", () => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            statusCode,
+            text: Buffer.concat(chunks).toString("utf8"),
+          });
+        });
+      },
+    );
+
+    req.on("error", () => {
+      finishError(
+        new HttpError(
+          502,
+          "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
+        ),
+      );
+    });
+
+    if (init.body !== undefined) {
+      req.write(init.body);
+    }
+    req.end();
+  });
 }
 
 async function infraRequest<T>(
@@ -229,47 +484,28 @@ async function infraRequest<T>(
   init: { method?: "GET" | "POST" | "PATCH"; body?: unknown } = {},
 ): Promise<T> {
   const valid = infraBillingConfigSchema.parse(cfg);
-  const base = await validateInfraBillingBaseUrl(valid.baseUrl);
-  const url = `${base}/api${path.startsWith("/") ? path : `/${path}`}`;
+  const endpoint = await resolveValidatedInfraBillingUrl(valid.baseUrl);
+  const targetUrl = new URL(
+    `${endpoint.baseUrl}/api${path.startsWith("/") ? path : `/${path}`}`,
+  );
+  const body = init.body !== undefined ? JSON.stringify(init.body) : undefined;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    Authorization: `Bearer ${valid.apiToken}`,
+    ...(body !== undefined
+      ? {
+          "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(body)),
+        }
+      : {}),
+  };
 
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: init.method ?? "GET",
-      redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${valid.apiToken}`,
-        ...(init.body !== undefined
-          ? { "Content-Type": "application/json" }
-          : {}),
-      },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-    });
-  } catch {
-    throw new HttpError(
-      502,
-      "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
-    );
-  }
+  const { statusCode, text } = await pinnedHttpRequest(targetUrl, endpoint, {
+    method: init.method ?? "GET",
+    headers,
+    body,
+  });
 
-  const reader = res.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  if (reader) {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new HttpError(502, "Ответ infra-billing превышает лимит 2 МиБ.");
-      }
-      chunks.push(value);
-    }
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
   let data: unknown = null;
   if (text) {
     try {
@@ -279,7 +515,7 @@ async function infraRequest<T>(
     }
   }
 
-  if (!res.ok) {
+  if (statusCode < 200 || statusCode >= 300) {
     const apiMessage =
       (data as { error?: { message?: string } | string; message?: string })
         ?.error &&
@@ -288,19 +524,19 @@ async function infraRequest<T>(
         : typeof (data as { error?: string })?.error === "string"
           ? (data as { error: string }).error
           : (data as { message?: string })?.message;
-    if (res.status === 401 || res.status === 403) {
+    if (statusCode === 401 || statusCode === 403) {
       throw new HttpError(
-        res.status,
+        statusCode,
         apiMessage
           ? `infra-billing отклонил токен: ${apiMessage}`
           : "infra-billing отклонил API-токен или недостаточно прав (нужен full для записи).",
       );
     }
     throw new HttpError(
-      res.status >= 400 && res.status < 500 ? res.status : 502,
+      statusCode >= 400 && statusCode < 500 ? statusCode : 502,
       apiMessage
-        ? `Ошибка infra-billing (${res.status}): ${apiMessage}`
-        : `Ошибка infra-billing (HTTP ${res.status}).`,
+        ? `Ошибка infra-billing (${statusCode}): ${apiMessage}`
+        : `Ошибка infra-billing (HTTP ${statusCode}).`,
     );
   }
 

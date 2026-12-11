@@ -28,6 +28,9 @@ import { passwordHash, verifyPassword } from "../security.ts";
 const MAX_TOKENS_PER_VAULT = 100;
 const ENV_TICKET_TTL_MS = 60_000;
 const MAX_ENV_TICKETS = 64;
+// Run the same KDF for unknown token IDs to avoid a fast token-existence oracle.
+const DUMMY_TOKEN_HASH =
+  "scrypt$65536$8$1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 export type AuthenticatedApiToken = {
   tokenId: string;
@@ -180,7 +183,11 @@ export async function authenticateApiToken(
     );
     const row = rows[0];
     const verifier = deriveApiTokenVerifier(parsed.secret, parsed.id);
-    if (!row || !(await verifyPassword(verifier, String(row.verifier_hash)))) {
+    const valid = await verifyPassword(
+      verifier,
+      row ? String(row.verifier_hash) : DUMMY_TOKEN_HASH,
+    );
+    if (!row || !valid) {
       throw new HttpError(401, "API-токен не найден или отозван.");
     }
     if (
@@ -355,6 +362,17 @@ export function registerTokenRoutes(app: FastifyInstance, db: Database) {
     const id = z.object({ id: uuid }).parse(req.params).id.toLowerCase();
     await transaction(db, async (c) => {
       await lockVault(c);
+      const live = await c.query(
+        `SELECT 1
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > now()
+           AND u.status = 'active' AND u.sealed_key IS NOT NULL`,
+        [a.sessionHash],
+      );
+      if (!live.rowCount) {
+        throw new HttpError(403, "Доступ к хранилищу отозван.");
+      }
       const deleted = await c.query(
         "DELETE FROM api_tokens WHERE id = $1 RETURNING name, scope",
         [id],
@@ -370,45 +388,52 @@ export function registerTokenRoutes(app: FastifyInstance, db: Database) {
     return { ok: true };
   });
 
-  app.post("/api/mcp/env", async (req, reply) => {
-    await ready;
-    pruneExpiredTickets();
-    const rawHeader = req.headers["x-custodian-ticket"];
-    const ticket = typeof rawHeader === "string" ? rawHeader.trim() : "";
-    const match =
-      /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/i.exec(
-        ticket,
-      );
-    if (!match) {
-      throw new HttpError(401, "Недействительный одноразовый тикет.");
-    }
-    const id = match[1]!.toLowerCase();
-    const entry = envTickets.get(id);
-    // Single-use: remove immediately before attempting decryption.
-    envTickets.delete(id);
-    if (!entry || entry.expiresAt <= Date.now()) {
-      throw new HttpError(410, "Одноразовый тикет истёк или уже использован.");
-    }
-    let key: Uint8Array | null = null;
-    try {
-      key = decode(match[2]!);
-      const variables = decryptJson<Record<string, string>>(
-        entry.box,
-        key,
-        ticketContext(id),
-      );
-      await audit(db, entry.userId, "mcp.env_redeemed", entry.recordId, {
-        token: entry.tokenName,
-      });
-      const out = formatEnvOutput(variables, entry.format);
-      return reply
-        .header("Cache-Control", "no-store")
-        .type(out.contentType)
-        .send(out.body);
-    } catch {
-      throw new HttpError(401, "Не удалось проверить одноразовый тикет.");
-    } finally {
-      erase(key);
-    }
-  });
+  app.post(
+    "/api/mcp/env",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      await ready;
+      pruneExpiredTickets();
+      const rawHeader = req.headers["x-custodian-ticket"];
+      const ticket = typeof rawHeader === "string" ? rawHeader.trim() : "";
+      const match =
+        /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/i.exec(
+          ticket,
+        );
+      if (!match) {
+        throw new HttpError(401, "Недействительный одноразовый тикет.");
+      }
+      const id = match[1]!.toLowerCase();
+      const entry = envTickets.get(id);
+      // Single-use: remove immediately before attempting decryption.
+      envTickets.delete(id);
+      if (!entry || entry.expiresAt <= Date.now()) {
+        throw new HttpError(
+          410,
+          "Одноразовый тикет истёк или уже использован.",
+        );
+      }
+      let key: Uint8Array | null = null;
+      try {
+        key = decode(match[2]!);
+        const variables = decryptJson<Record<string, string>>(
+          entry.box,
+          key,
+          ticketContext(id),
+        );
+        await audit(db, entry.userId, "mcp.env_redeemed", entry.recordId, {
+          token: entry.tokenName,
+        });
+        const out = formatEnvOutput(variables, entry.format);
+        return reply
+          .header("Cache-Control", "no-store")
+          .type(out.contentType)
+          .send(out.body);
+      } catch {
+        throw new HttpError(401, "Не удалось проверить одноразовый тикет.");
+      } finally {
+        erase(key);
+      }
+    },
+  );
 }

@@ -195,9 +195,10 @@ export type ApiTokenSummary = {
   createdAt: string;
   lastUsedAt: string | null;
 };
+export const httpUrl = z.url({ protocol: /^https?$/ }).max(500);
 export const infraBillingConfigSchema = z
   .object({
-    baseUrl: z.url().max(500),
+    baseUrl: httpUrl,
     apiToken: z.string().trim().min(1).max(2048),
   })
   .strict();

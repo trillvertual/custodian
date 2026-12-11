@@ -115,7 +115,12 @@ export function registerOAuth(app: FastifyInstance, db: Database) {
         .parse(req.query);
       const flow = await takeFlow<OAuthFlow>(db, query.state, "oauth");
       const binding = req.cookies[browserCookie];
-      reply.clearCookie(browserCookie, { path: "/api/auth/oauth/" });
+      reply.clearCookie(browserCookie, {
+        path: "/api/auth/oauth/",
+        httpOnly: true,
+        secure: config.secure,
+        sameSite: "lax",
+      });
       if (
         flow.provider !== provider ||
         !binding ||

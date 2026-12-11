@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { config } from "./config.ts";
 import { type Database } from "./db.ts";
 import { HttpError, sessionCookieName } from "./http.ts";
-import { hash } from "./security.ts";
+import { equal, hash } from "./security.ts";
 import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerMemberRoutes } from "./routes/members.ts";
 import { registerRecordRoutes } from "./routes/records.ts";
@@ -107,7 +107,8 @@ export async function buildApp(
     if (
       req.auth &&
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.headers["x-csrf-token"] !== req.auth.csrf
+      (typeof req.headers["x-csrf-token"] !== "string" ||
+        !equal(req.headers["x-csrf-token"], req.auth.csrf))
     )
       throw new HttpError(403, "Сессия изменилась. Обновите страницу.");
   });

@@ -6,6 +6,7 @@ import {
   encryptedSchema,
   erase,
   externalUuid,
+  httpUrl,
   infraBillingProviderKindSchema,
   openInfraBillingConfigWithSubkey,
   ready,
@@ -169,6 +170,17 @@ export function registerIntegrationRoutes(app: FastifyInstance, db: Database) {
     const a = active(req);
     await transaction(db, async (c) => {
       await lockVault(c);
+      const live = await c.query(
+        `SELECT 1
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = $1 AND s.expires_at > now()
+           AND u.status = 'active' AND u.sealed_key IS NOT NULL`,
+        [a.sessionHash],
+      );
+      if (!live.rowCount) {
+        throw new HttpError(403, "Доступ к хранилищу отозван.");
+      }
       await c.query(
         "DELETE FROM vault_integrations WHERE kind = 'infra-billing'",
       );
@@ -206,7 +218,7 @@ export function registerIntegrationRoutes(app: FastifyInstance, db: Database) {
               mode: z.literal("create-provider"),
               name: z.string().trim().min(1).max(120),
               providerKind: infraBillingProviderKindSchema,
-              loginUrl: z.url().max(500).optional(),
+              loginUrl: httpUrl.optional(),
               accountLabel: z.string().trim().min(1).max(64).optional(),
               triggerSync: z.boolean().optional(),
             })

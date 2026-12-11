@@ -507,23 +507,46 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     expect(isBlockedIntegrationIp("100.100.100.200", true)).toBe(true);
     expect(isBlockedIntegrationIp("0.0.0.0", true)).toBe(true);
     expect(isBlockedIntegrationIp("fe80::1", true)).toBe(true);
+    expect(isBlockedIntegrationIp("fe80::1%eth0", true)).toBe(true);
     expect(isBlockedIntegrationIp("fd00:ec2::254", true)).toBe(true);
+    // Hex-encoded IPv4-mapped IPv6 (as produced by URL().hostname), NAT64, and 6to4
+    expect(isBlockedIntegrationIp("::ffff:a9fe:a9fe", true)).toBe(true);
+    expect(isBlockedIntegrationIp("::ffff:169.254.169.254", true)).toBe(true);
+    expect(isBlockedIntegrationIp("64:ff9b::a9fe:a9fe", true)).toBe(true);
+    expect(isBlockedIntegrationIp("2002:a9fe:a9fe::1", true)).toBe(true);
+    expect(isBlockedIntegrationIp("0:0:0:0:0:0:0:0", true)).toBe(true);
 
     // Private / loopback blocked when allowPrivate=false, allowed when allowPrivate=true.
     expect(isBlockedIntegrationIp("127.0.0.1", false)).toBe(true);
     expect(isBlockedIntegrationIp("10.10.0.5", false)).toBe(true);
     expect(isBlockedIntegrationIp("192.168.1.2", false)).toBe(true);
     expect(isBlockedIntegrationIp("::1", false)).toBe(true);
+    expect(isBlockedIntegrationIp("0:0:0:0:0:0:0:1", false)).toBe(true);
+    expect(isBlockedIntegrationIp("::ffff:7f00:1", false)).toBe(true);
+    expect(isBlockedIntegrationIp("64:ff9b::7f00:1", false)).toBe(true);
+    expect(isBlockedIntegrationIp("2002:7f00:0001::1", false)).toBe(true);
     expect(isBlockedIntegrationIp("127.0.0.1", true)).toBe(false);
+    expect(isBlockedIntegrationIp("::ffff:7f00:1", true)).toBe(false);
+    expect(isBlockedIntegrationIp("1.1.1.1", false)).toBe(false);
+    expect(isBlockedIntegrationIp("2606:4700:4700::1111", false)).toBe(false);
 
     await expect(
       validateInfraBillingBaseUrl("http://169.254.169.254", true),
+    ).rejects.toThrow(/SSRF/);
+    await expect(
+      validateInfraBillingBaseUrl("http://[::ffff:169.254.169.254]", true),
+    ).rejects.toThrow(/SSRF/);
+    await expect(
+      validateInfraBillingBaseUrl("http://[::ffff:127.0.0.1]:3000", false),
     ).rejects.toThrow(/SSRF/);
     await expect(
       validateInfraBillingBaseUrl("http://127.0.0.1:3000", false),
     ).rejects.toThrow(/SSRF/);
     await expect(
       validateInfraBillingBaseUrl("ftp://example.com", true),
+    ).rejects.toThrow(/HTTP/);
+    await expect(
+      validateInfraBillingBaseUrl("javascript:alert(1)", true),
     ).rejects.toThrow(/HTTP/);
     await expect(
       validateInfraBillingBaseUrl("https://user:pass@example.com", true),
@@ -804,6 +827,18 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
       headers: { "x-custodian-ticket": envPrepData.ticket },
     });
     expect(redeem2.statusCode).toBe(410);
+
+    // Oversized JSON-RPC batch (>20) is rejected with Invalid Request (-32600).
+    const hugeBatch = await mcpCall(
+      readMat.rawToken,
+      Array.from({ length: 21 }, (_, idx) => ({
+        jsonrpc: "2.0",
+        id: idx + 1,
+        method: "ping",
+      })),
+    );
+    expect(hugeBatch.statusCode).toBe(400);
+    expect(hugeBatch.json().error.code).toBe(-32600);
 
     // save_record is blocked for read token and version-safe + TOTP-preserving for full token.
     const readDenied = await mcpCall(readMat.rawToken, {
