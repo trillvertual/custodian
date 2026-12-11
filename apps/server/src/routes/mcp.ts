@@ -6,6 +6,7 @@ import {
   encryptJson,
   erase,
   externalUuid,
+  httpUrl,
   infraBillingLinkSchema,
   infraBillingProviderKinds,
   infraBillingProviderKindSchema,
@@ -38,6 +39,8 @@ import {
   sanitizeEnvVarSuffix,
   type AuthenticatedApiToken,
 } from "./tokens.ts";
+
+const MAX_MCP_BATCH_SIZE = 20;
 
 const SUPPORTED_PROTOCOL_VERSIONS = [
   "2025-06-18",
@@ -583,7 +586,7 @@ const pushSecretArgsSchema = z
     providerUuid: externalUuid.optional(),
     providerKind: infraBillingProviderKindSchema.optional(),
     providerName: z.string().trim().min(1).max(120).optional(),
-    loginUrl: z.url().max(500).optional(),
+    loginUrl: httpUrl.optional(),
     accountLabel: z.string().trim().min(1).max(64).optional(),
     triggerSync: z.boolean().default(true),
     linkRecord: z.boolean().default(true),
@@ -1421,66 +1424,70 @@ export function registerMcpRoutes(app: FastifyInstance, db: Database) {
   app.get("/api/mcp", async (_req, reply) => sendMethodNotAllowed(reply));
   app.delete("/api/mcp", async (_req, reply) => sendMethodNotAllowed(reply));
 
-  app.post("/api/mcp", async (req, reply) => {
-    let caller: AuthenticatedApiToken;
-    try {
-      caller = await authenticateApiToken(req, db);
-    } catch (err) {
-      const status =
-        err instanceof HttpError &&
-        (err.statusCode === 401 || err.statusCode === 403)
-          ? err.statusCode
-          : 401;
-      if (status === 401) {
-        reply.header("WWW-Authenticate", 'Bearer realm="Custodian MCP"');
+  app.post(
+    "/api/mcp",
+    { config: { rateLimit: { max: 120, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      let caller: AuthenticatedApiToken;
+      try {
+        caller = await authenticateApiToken(req, db);
+      } catch (err) {
+        const status =
+          err instanceof HttpError &&
+          (err.statusCode === 401 || err.statusCode === 403)
+            ? err.statusCode
+            : 401;
+        if (status === 401) {
+          reply.header("WWW-Authenticate", 'Bearer realm="Custodian MCP"');
+        }
+        return reply.code(status).send({
+          jsonrpc: "2.0",
+          error: {
+            code: -32001,
+            message:
+              err instanceof Error ? err.message : "Ошибка аутентификации MCP.",
+          },
+          id: null,
+        });
       }
-      return reply.code(status).send({
-        jsonrpc: "2.0",
-        error: {
-          code: -32001,
-          message:
-            err instanceof Error ? err.message : "Ошибка аутентификации MCP.",
-        },
-        id: null,
-      });
-    }
 
-    try {
-      const body = req.body;
-      if (Array.isArray(body)) {
-        if (body.length === 0) {
+      try {
+        const body = req.body;
+        if (Array.isArray(body)) {
+          if (body.length === 0 || body.length > MAX_MCP_BATCH_SIZE) {
+            return reply.code(400).send({
+              jsonrpc: "2.0",
+              error: { code: -32600, message: "Invalid Request" },
+              id: null,
+            });
+          }
+          const responses: JsonRpcResponse[] = [];
+          for (const item of body) {
+            const res = await handleSingleJsonRpc(item, db, caller);
+            if (res !== null) responses.push(res);
+          }
+          if (responses.length === 0) {
+            return reply.code(202).send();
+          }
+          return reply.code(200).send(responses);
+        }
+
+        if (!isJsonRpcObject(body)) {
           return reply.code(400).send({
             jsonrpc: "2.0",
             error: { code: -32600, message: "Invalid Request" },
             id: null,
           });
         }
-        const responses: JsonRpcResponse[] = [];
-        for (const item of body) {
-          const res = await handleSingleJsonRpc(item, db, caller);
-          if (res !== null) responses.push(res);
-        }
-        if (responses.length === 0) {
+
+        const response = await handleSingleJsonRpc(body, db, caller);
+        if (response === null) {
           return reply.code(202).send();
         }
-        return reply.code(200).send(responses);
+        return reply.code(200).send(response);
+      } finally {
+        erase(caller.vaultKey);
       }
-
-      if (!isJsonRpcObject(body)) {
-        return reply.code(400).send({
-          jsonrpc: "2.0",
-          error: { code: -32600, message: "Invalid Request" },
-          id: null,
-        });
-      }
-
-      const response = await handleSingleJsonRpc(body, db, caller);
-      if (response === null) {
-        return reply.code(202).send();
-      }
-      return reply.code(200).send(response);
-    } finally {
-      erase(caller.vaultKey);
-    }
-  });
+    },
+  );
 }

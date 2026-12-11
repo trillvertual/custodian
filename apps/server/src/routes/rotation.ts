@@ -307,6 +307,9 @@ export function registerRotationRoutes(app: FastifyInstance, db: Database) {
         [input.revokeId],
       );
       await c.query("DELETE FROM sessions WHERE user_id=$1", [input.revokeId]);
+      await c.query("DELETE FROM trusted_devices WHERE user_id=$1", [
+        input.revokeId,
+      ]);
       // API tokens wrap the old epoch's vaultKey; purge them on key rotation.
       await c.query("DELETE FROM api_tokens");
       await c.query("UPDATE vaults SET epoch=$1,recovery=$2", [
