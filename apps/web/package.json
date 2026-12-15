@@ -18,7 +18,7 @@
     "@radix-ui/react-select": "^2.4.1",
     "@radix-ui/react-slot": "^1.5.2",
     "@radix-ui/react-tooltip": "^1.4.1",
-    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "@tabler/icons-react": "^3.55.0",
     "@vault/core": "*",
     "@zxing/browser": "^0.1.5",
