@@ -179,6 +179,42 @@ export function stripTrailingSlashes(value: string): string {
   return end === value.length ? value : value.slice(0, end);
 }
 
+export function normalizeInfraBillingBaseUrl(value: string): string {
+  const trimmed = stripTrailingSlashes(value.trim());
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.username ||
+      parsed.password ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return trimmed;
+    }
+    const path = stripTrailingSlashes(parsed.pathname);
+    const lowerPath = path.toLowerCase();
+    const normalizedPath =
+      lowerPath === "/api"
+        ? ""
+        : lowerPath.endsWith("/api")
+          ? stripTrailingSlashes(path.slice(0, -4))
+          : path;
+    return `${parsed.origin}${normalizedPath}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function normalizeInfraBillingToken(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.slice(0, 7).toLowerCase() === "bearer ") {
+    const stripped = trimmed.slice(7).trim();
+    if (stripped) return stripped;
+  }
+  return trimmed;
+}
+
 export function deriveInfraBillingKey(
   vaultKey: Uint8Array,
   vaultId: string,
@@ -203,8 +239,8 @@ export function sealInfraBillingConfig(
   epoch: number,
 ): Encrypted {
   const parsed = infraBillingConfigSchema.parse({
-    baseUrl: stripTrailingSlashes(config.baseUrl.trim()),
-    apiToken: config.apiToken.trim(),
+    baseUrl: normalizeInfraBillingBaseUrl(config.baseUrl),
+    apiToken: normalizeInfraBillingToken(config.apiToken),
   });
   const subkey = deriveInfraBillingKey(vaultKey, vaultId, epoch);
   try {

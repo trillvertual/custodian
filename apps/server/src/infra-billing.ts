@@ -2,9 +2,12 @@ import { lookup } from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import serverPkg from "../package.json" with { type: "json" };
 import {
   infraBillingConfigSchema,
-  stripTrailingSlashes,
+  normalizeInfraBillingBaseUrl,
+  normalizeInfraBillingToken,
   type InfraBillingConfig,
   type InfraBillingProviderKind,
   type VaultRecord,
@@ -13,10 +16,25 @@ import { config } from "./config.ts";
 import { HttpError } from "./http.ts";
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const AUTO_SELECT_FAMILY_TIMEOUT_MS = 500;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const USER_AGENT = `Custodian/${serverPkg.version}`;
+
+const httpAgent = new http.Agent({
+  keepAlive: false,
+  autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: AUTO_SELECT_FAMILY_TIMEOUT_MS,
+});
+
+const httpsAgent = new https.Agent({
+  keepAlive: false,
+  autoSelectFamily: true,
+  autoSelectFamilyAttemptTimeout: AUTO_SELECT_FAMILY_TIMEOUT_MS,
+});
 
 const PASSWORD_BASED_KINDS = new Set<string>([
   "selectel",
+  "vkcloud",
   "hostvds",
   "billmgr",
   "hostbill",
@@ -24,6 +42,28 @@ const PASSWORD_BASED_KINDS = new Set<string>([
   "doubleservers",
   "tubehosting",
 ]);
+
+const ALLOWED_CONNECTOR_BASE_URLS: Partial<Record<string, readonly string[]>> =
+  {
+    aeza: ["https://my.aeza.net", "https://my.aeza.ru"],
+    vdsina: ["https://userapi.vdsina.ru", "https://userapi.vdsina.com"],
+    ishosting: [
+      "https://api.ishosting.com",
+      "https://api.ishosting.io",
+      "https://my.ishosting.com",
+      "https://my.ishosting.io",
+    ],
+    serverspace: [
+      "https://api.serverspace.io",
+      "https://api.serverspace.kz",
+      "https://api.serverspace.ru",
+      "https://api.serverspace.us",
+      "https://api.serverspace.by",
+      "https://api.serverspace.com.br",
+      "https://api.serverspace.com.tr",
+    ],
+    hostvds: ["https://hostvds.com", "https://cloudcore.ru"],
+  };
 
 const DUAL_KEY_KINDS = new Set<string>([
   "porkbun",
@@ -181,10 +221,16 @@ function groupsToIpv4(
   return [(hi >>> 8) & 0xff, hi & 0xff, (lo >>> 8) & 0xff, lo & 0xff];
 }
 
+function allowPrivateIntegrationUrlsFromEnv(): boolean {
+  const raw = process.env.ALLOW_PRIVATE_INTEGRATION_URLS?.trim().toLowerCase();
+  if (raw === "true" || raw === "1") return true;
+  if (raw === "false" || raw === "0") return false;
+  return config.allowPrivateIntegrationUrls;
+}
+
 export function isBlockedIntegrationIp(
   ip: string,
-  allowPrivate = config.allowPrivateIntegrationUrls ||
-    process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
+  allowPrivate = allowPrivateIntegrationUrlsFromEnv(),
 ): boolean {
   const normalized = ip.trim().toLowerCase();
   const v4 = parseIpv4(normalized);
@@ -281,20 +327,25 @@ export function isBlockedIntegrationIp(
   return false;
 }
 
-type ResolvedEndpoint = {
-  baseUrl: string;
+export type ResolvedAddress = {
   address: string;
   family: 4 | 6;
 };
 
+export type ResolvedEndpoint = {
+  baseUrl: string;
+  host: string;
+  addresses: ResolvedAddress[];
+};
+
 async function resolveValidatedInfraBillingUrl(
   rawUrl: string,
-  allowPrivate = config.allowPrivateIntegrationUrls ||
-    process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
+  allowPrivate = allowPrivateIntegrationUrlsFromEnv(),
 ): Promise<ResolvedEndpoint> {
+  const normalizedUrl = normalizeInfraBillingBaseUrl(rawUrl);
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(normalizedUrl);
   } catch {
     throw new HttpError(400, "Некорректный адрес infra-billing.");
   }
@@ -325,22 +376,24 @@ async function resolveValidatedInfraBillingUrl(
   if (!allowPrivate && host.toLowerCase() === "localhost") {
     throw new HttpError(
       400,
-      "Локальные и частные адреса infra-billing отключены политикой сервера.",
+      "Локальные и частные адреса infra-billing отключены политикой сервера. Для localhost или Docker-сети задайте ALLOW_PRIVATE_INTEGRATION_URLS=true в .env.",
     );
   }
 
-  let address: string;
-  let family: 4 | 6;
+  let validatedAddresses: ResolvedAddress[];
   const ipVersion = isIP(host);
   if (ipVersion) {
     if (isBlockedIntegrationIp(host, allowPrivate)) {
+      const hint =
+        !allowPrivate && !isBlockedIntegrationIp(host, true)
+          ? " Для локальной или Docker-сети задайте ALLOW_PRIVATE_INTEGRATION_URLS=true в .env."
+          : "";
       throw new HttpError(
         400,
-        "Адрес infra-billing заблокирован защитой от SSRF.",
+        `Адрес infra-billing заблокирован защитой от SSRF.${hint}`,
       );
     }
-    address = host;
-    family = ipVersion as 4 | 6;
+    validatedAddresses = [{ address: host, family: ipVersion as 4 | 6 }];
   } else {
     let addresses: { address: string; family: number }[];
     try {
@@ -357,31 +410,152 @@ async function resolveValidatedInfraBillingUrl(
         isBlockedIntegrationIp(entry.address, allowPrivate),
       )
     ) {
+      const onlyPrivateBlocked =
+        !allowPrivate &&
+        addresses.length > 0 &&
+        addresses.every(
+          (entry) => !isBlockedIntegrationIp(entry.address, true),
+        );
+      const hint = onlyPrivateBlocked
+        ? " Если infra-billing работает в одной Docker-сети, LAN или VPN с Custodian, задайте ALLOW_PRIVATE_INTEGRATION_URLS=true в .env."
+        : "";
       throw new HttpError(
         400,
-        "Адрес infra-billing указывает на запрещённую внутреннюю сеть.",
+        `Адрес infra-billing указывает на запрещённую внутреннюю сеть.${hint}`,
       );
     }
-    address = addresses[0]!.address;
-    family = addresses[0]!.family === 6 ? 6 : 4;
+    // Deduplicate and order IPv4 before IPv6 while retaining all validated addresses so
+    // Happy Eyeballs works smoothly inside IPv4-only Docker bridges and IPv6-only hosts alike.
+    const seen = new Set<string>();
+    const v4: ResolvedAddress[] = [];
+    const v6: ResolvedAddress[] = [];
+    for (const entry of addresses) {
+      const fam: 4 | 6 = entry.family === 6 ? 6 : 4;
+      const key = `${fam}:${entry.address}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (fam === 4) v4.push({ address: entry.address, family: 4 });
+      else v6.push({ address: entry.address, family: 6 });
+    }
+    validatedAddresses = [...v4, ...v6];
   }
 
   return {
-    baseUrl: stripTrailingSlashes(`${parsed.origin}${parsed.pathname}`),
-    address,
-    family,
+    baseUrl: normalizeInfraBillingBaseUrl(`${parsed.origin}${parsed.pathname}`),
+    host,
+    addresses: validatedAddresses,
   };
 }
 
 export async function validateInfraBillingBaseUrl(
   rawUrl: string,
-  allowPrivate = config.allowPrivateIntegrationUrls ||
-    process.env.ALLOW_PRIVATE_INTEGRATION_URLS === "true",
+  allowPrivate = allowPrivateIntegrationUrlsFromEnv(),
 ): Promise<string> {
   return (await resolveValidatedInfraBillingUrl(rawUrl, allowPrivate)).baseUrl;
 }
 
-function pinnedHttpRequest(
+const TLS_ERROR_CODES = new Set([
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_TLS_HANDSHAKE_TIMEOUT",
+]);
+
+function extractNetworkErrorCode(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const e = err as {
+    code?: unknown;
+    name?: unknown;
+    cause?: unknown;
+    errors?: unknown[];
+  };
+  if (e.name === "TimeoutError" || e.name === "AbortError") {
+    return String(e.name);
+  }
+  if (typeof e.code === "string" && e.code) return e.code;
+  if (Array.isArray(e.errors)) {
+    for (const inner of e.errors) {
+      const code = extractNetworkErrorCode(inner);
+      if (code) return code;
+    }
+  }
+  if (e.cause) return extractNetworkErrorCode(e.cause);
+  return null;
+}
+
+function describeNetworkError(err: unknown): string {
+  const code = extractNetworkErrorCode(err);
+  if (
+    code === "TimeoutError" ||
+    code === "AbortError" ||
+    code === "ETIMEDOUT"
+  ) {
+    return "Превышено время ожидания ответа от infra-billing (15 сек).";
+  }
+  if (code === "ECONNREFUSED") {
+    return "Сервер infra-billing отклонил соединение (ECONNREFUSED). Проверьте адрес, порт и статус сервиса.";
+  }
+  if (code === "ENETUNREACH" || code === "EHOSTUNREACH") {
+    return "Сеть или хост infra-billing недоступны из контейнера Custodian.";
+  }
+  if (code && TLS_ERROR_CODES.has(code)) {
+    return `Ошибка проверки TLS-сертификата infra-billing (${code}). Проверьте цепочку сертификатов и доменное имя.`;
+  }
+  if (code === "ECONNRESET" || code === "EPIPE") {
+    return `Соединение с infra-billing было разорвано (${code}).`;
+  }
+  return "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).";
+}
+
+function decodeResponseBody(
+  raw: Buffer,
+  contentEncodingHeader: string | string[] | undefined,
+): string {
+  const encoding = (
+    Array.isArray(contentEncodingHeader)
+      ? contentEncodingHeader[0]
+      : contentEncodingHeader
+  )
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+
+  if (!encoding || encoding === "identity") {
+    return raw.toString("utf8");
+  }
+  try {
+    const opts = { maxOutputLength: MAX_RESPONSE_BYTES };
+    if (encoding === "gzip" || encoding === "x-gzip") {
+      return gunzipSync(raw, opts).toString("utf8");
+    }
+    if (encoding === "deflate") {
+      return inflateSync(raw, opts).toString("utf8");
+    }
+    if (encoding === "br") {
+      return brotliDecompressSync(raw, opts).toString("utf8");
+    }
+  } catch (err) {
+    const code = extractNetworkErrorCode(err);
+    if (code === "ERR_BUFFER_TOO_LARGE") {
+      throw new HttpError(502, "Ответ infra-billing превышает лимит 2 МиБ.");
+    }
+    throw new HttpError(
+      502,
+      `Не удалось распаковать ответ infra-billing (${encoding}).`,
+    );
+  }
+  throw new HttpError(
+    502,
+    `Неподдерживаемое сжатие ответа infra-billing (${encoding}).`,
+  );
+}
+
+export function pinnedHttpRequest(
   targetUrl: URL,
   endpoint: ResolvedEndpoint,
   init: {
@@ -391,7 +565,8 @@ function pinnedHttpRequest(
   },
 ): Promise<{ statusCode: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const transport = targetUrl.protocol === "https:" ? https : http;
+    const isHttps = targetUrl.protocol === "https:";
+    const transport = isHttps ? https : http;
     const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     let settled = false;
     const finishError = (err: Error) => {
@@ -406,27 +581,59 @@ function pinnedHttpRequest(
         method: init.method,
         headers: init.headers,
         signal,
+        agent: isHttps ? httpsAgent : httpAgent,
+        ...(isHttps && !isIP(endpoint.host)
+          ? { servername: endpoint.host }
+          : {}),
         lookup: (_hostname, options, callback) => {
-          if (typeof options === "object" && options?.all) {
-            callback(null, [
-              { address: endpoint.address, family: endpoint.family },
-            ]);
+          const all = typeof options === "object" && Boolean(options?.all);
+          const wantedFamily =
+            typeof options === "number"
+              ? options
+              : typeof options === "object" &&
+                  (options?.family === 4 || options?.family === 6)
+                ? options.family
+                : 0;
+          const matching = wantedFamily
+            ? endpoint.addresses.filter((a) => a.family === wantedFamily)
+            : endpoint.addresses;
+          const selected = matching.length ? matching : endpoint.addresses;
+          if (all) {
+            callback(
+              null,
+              selected.map((a) => ({ address: a.address, family: a.family })),
+            );
           } else {
-            callback(null, endpoint.address, endpoint.family);
+            const first = selected[0]!;
+            callback(null, first.address, first.family);
           }
         },
       },
       (res) => {
         const statusCode = res.statusCode ?? 0;
         if (statusCode >= 300 && statusCode < 400) {
+          const location =
+            typeof res.headers.location === "string"
+              ? res.headers.location
+              : "";
           res.resume();
           req.destroy();
-          finishError(
-            new HttpError(
-              502,
-              "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
-            ),
-          );
+          let message = `Сервер infra-billing вернул запрещённое перенаправление (HTTP ${statusCode}). Укажите конечный базовый URL панели без редиректа.`;
+          if (location && targetUrl.protocol === "http:") {
+            try {
+              const redirected = new URL(location, targetUrl);
+              if (
+                redirected.protocol === "https:" &&
+                redirected.hostname.toLowerCase() ===
+                  targetUrl.hostname.toLowerCase()
+              ) {
+                message = `Сервер infra-billing перенаправляет на HTTPS (HTTP ${statusCode}). Укажите адрес с https://.`;
+              }
+            } catch {
+              // Keep generic redirect error message.
+            }
+          }
+          finishError(new HttpError(502, message));
           return;
         }
         const chunks: Buffer[] = [];
@@ -443,32 +650,34 @@ function pinnedHttpRequest(
           }
           chunks.push(chunk);
         });
-        res.on("error", () => {
-          finishError(
-            new HttpError(
-              502,
-              "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
-            ),
-          );
+        res.on("error", (err) => {
+          finishError(new HttpError(502, describeNetworkError(err)));
         });
         res.on("end", () => {
           if (settled) return;
-          settled = true;
-          resolve({
-            statusCode,
-            text: Buffer.concat(chunks).toString("utf8"),
-          });
+          try {
+            const text = decodeResponseBody(
+              Buffer.concat(chunks),
+              res.headers["content-encoding"],
+            );
+            settled = true;
+            resolve({ statusCode, text });
+          } catch (err) {
+            finishError(
+              err instanceof Error
+                ? err
+                : new HttpError(
+                    502,
+                    "Не удалось прочитать ответ infra-billing.",
+                  ),
+            );
+          }
         });
       },
     );
 
-    req.on("error", () => {
-      finishError(
-        new HttpError(
-          502,
-          "Не удалось связаться с сервером infra-billing (сетевой сбой, таймаут или запрещённое перенаправление).",
-        ),
-      );
+    req.on("error", (err) => {
+      finishError(new HttpError(502, describeNetworkError(err)));
     });
 
     if (init.body !== undefined) {
@@ -481,16 +690,26 @@ function pinnedHttpRequest(
 async function infraRequest<T>(
   cfg: InfraBillingConfig,
   path: string,
-  init: { method?: "GET" | "POST" | "PATCH"; body?: unknown } = {},
+  init: {
+    method?: "GET" | "POST" | "PATCH";
+    body?: unknown;
+    endpoint?: ResolvedEndpoint;
+  } = {},
 ): Promise<T> {
-  const valid = infraBillingConfigSchema.parse(cfg);
-  const endpoint = await resolveValidatedInfraBillingUrl(valid.baseUrl);
+  const valid = infraBillingConfigSchema.parse({
+    baseUrl: normalizeInfraBillingBaseUrl(cfg.baseUrl),
+    apiToken: normalizeInfraBillingToken(cfg.apiToken),
+  });
+  const endpoint =
+    init.endpoint ?? (await resolveValidatedInfraBillingUrl(valid.baseUrl));
   const targetUrl = new URL(
     `${endpoint.baseUrl}/api${path.startsWith("/") ? path : `/${path}`}`,
   );
   const body = init.body !== undefined ? JSON.stringify(init.body) : undefined;
   const headers: Record<string, string> = {
     Accept: "application/json",
+    "Accept-Encoding": "identity",
+    "User-Agent": USER_AGENT,
     Authorization: `Bearer ${valid.apiToken}`,
     ...(body !== undefined
       ? {
@@ -507,9 +726,11 @@ async function infraRequest<T>(
   });
 
   let data: unknown = null;
+  let parsedJson = false;
   if (text) {
     try {
       data = JSON.parse(text);
+      parsedJson = true;
     } catch {
       data = null;
     }
@@ -537,6 +758,13 @@ async function infraRequest<T>(
       apiMessage
         ? `Ошибка infra-billing (${statusCode}): ${apiMessage}`
         : `Ошибка infra-billing (HTTP ${statusCode}).`,
+    );
+  }
+
+  if (statusCode !== 204 && !parsedJson) {
+    throw new HttpError(
+      502,
+      `Сервер infra-billing вернул не JSON (HTTP ${statusCode}). Проверьте базовый URL панели и отсутствие внешней страницы авторизации перед /api.`,
     );
   }
 
@@ -569,13 +797,19 @@ function extractServiceAddress(
 export async function fetchInfraBillingSnapshot(
   cfg: InfraBillingConfig,
 ): Promise<InfraBillingSnapshot> {
-  const baseUrl = await validateInfraBillingBaseUrl(cfg.baseUrl);
+  const endpoint = await resolveValidatedInfraBillingUrl(cfg.baseUrl);
+  const baseUrl = endpoint.baseUrl;
   const [rawProviders, rawServices, rawAnalytics] = await Promise.all([
-    infraRequest<Record<string, unknown>[]>({ ...cfg, baseUrl }, "/providers"),
-    infraRequest<Record<string, unknown>[]>({ ...cfg, baseUrl }, "/services"),
+    infraRequest<Record<string, unknown>[]>({ ...cfg, baseUrl }, "/providers", {
+      endpoint,
+    }),
+    infraRequest<Record<string, unknown>[]>({ ...cfg, baseUrl }, "/services", {
+      endpoint,
+    }),
     infraRequest<Record<string, unknown>>(
       { ...cfg, baseUrl },
       "/analytics/summary",
+      { endpoint },
     ),
   ]);
 
@@ -831,6 +1065,30 @@ function findCustomField(
   return undefined;
 }
 
+function resolveConnectorBaseUrl(
+  providerKind: InfraBillingProviderKind,
+  fields: VaultRecord["fields"],
+  recordUrl: string,
+): string | undefined {
+  const explicit = findCustomField(fields, ["baseurl", "apiurl"]);
+  if (explicit) return explicit;
+  const trimmedUrl = recordUrl.trim();
+  if (!trimmedUrl.startsWith("http://") && !trimmedUrl.startsWith("https://")) {
+    return undefined;
+  }
+  if (providerKind === "billmgr" || providerKind === "hostbill") {
+    return trimmedUrl;
+  }
+  const allowed = ALLOWED_CONNECTOR_BASE_URLS[providerKind];
+  if (!allowed) return undefined;
+  try {
+    const origin = new URL(trimmedUrl).origin.toLowerCase();
+    return allowed.includes(origin) ? origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function mapRecordToProviderCredentials(
   record: Pick<VaultRecord, "url" | "username" | "secret" | "totp" | "fields">,
   providerKind: InfraBillingProviderKind,
@@ -866,20 +1124,22 @@ export function mapRecordToProviderCredentials(
   const accountId = findCustomField(record.fields, [
     "accountid",
     "account",
+    "projectid",
     "аккаунт",
   ]);
   const projectName = findCustomField(record.fields, [
     "projectname",
     "project",
     "tenantid",
+    "pid",
     "проект",
   ]);
   const panelId = findCustomField(record.fields, ["panelid", "панель"]);
-  const baseUrlField =
-    findCustomField(record.fields, ["baseurl", "apiurl"]) ||
-    (record.url.startsWith("http://") || record.url.startsWith("https://")
-      ? record.url.trim()
-      : undefined);
+  const baseUrlField = resolveConnectorBaseUrl(
+    providerKind,
+    record.fields,
+    record.url,
+  );
 
   if (accountId) payload.accountId = accountId;
   if (projectName) payload.projectName = projectName;
@@ -946,7 +1206,13 @@ export function mapRecordToProviderCredentials(
   }
 
   payload.token = primarySecret;
-  if (baseUrlField && (providerKind === "aeza" || providerKind === "vdsina")) {
+  if (
+    baseUrlField &&
+    (providerKind === "aeza" ||
+      providerKind === "vdsina" ||
+      providerKind === "serverspace" ||
+      providerKind === "ishosting")
+  ) {
     payload.baseUrl = baseUrlField;
   }
   return payload;

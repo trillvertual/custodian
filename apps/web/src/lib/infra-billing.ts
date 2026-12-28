@@ -4,9 +4,10 @@ import {
   encode,
   erase,
   infraBillingProviderKindSchema,
+  normalizeInfraBillingBaseUrl,
+  normalizeInfraBillingToken,
   openInfraBillingConfig,
   sealInfraBillingConfig,
-  stripTrailingSlashes,
   type DecryptedRecord,
   type Encrypted,
   type InfraBillingConfig,
@@ -131,6 +132,11 @@ export const providerKindLabels: Record<InfraBillingProviderKind, string> = {
   aws: "AWS",
   googlecloud: "Google Cloud",
   cloudru: "Cloud.ru",
+  vkcloud: "VK Cloud",
+  ultahost: "UltaHost",
+  h2nexus: "H2NEXUS",
+  gigahost: "Gigahost",
+  serverspace: "Serverspace",
   manual: "Вручную (без API)",
 };
 
@@ -144,11 +150,13 @@ export const billingPeriodLabels: Record<string, string> = {
   yearly: "/ год",
   biennial: "/ 2 года",
   triennial: "/ 3 года",
+  onetime: "разово",
   one_time: "разово",
 };
 
 const PASSWORD_PROVIDER_KINDS = new Set<string>([
   "selectel",
+  "vkcloud",
   "hostvds",
   "billmgr",
   "hostbill",
@@ -706,8 +714,8 @@ export function useInfraBilling(store: VaultStore) {
         throw new Error("Хранилище заблокировано.");
       }
       const cleanConfig: InfraBillingConfig = {
-        baseUrl: stripTrailingSlashes(baseUrl.trim()),
-        apiToken: apiToken.trim(),
+        baseUrl: normalizeInfraBillingBaseUrl(baseUrl),
+        apiToken: normalizeInfraBillingToken(apiToken),
       };
       const previousStored = storedBoxRef.current;
       const box = sealInfraBillingConfig(

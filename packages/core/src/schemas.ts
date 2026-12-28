@@ -61,6 +61,11 @@ export const infraBillingProviderKinds = [
   "aws",
   "googlecloud",
   "cloudru",
+  "vkcloud",
+  "ultahost",
+  "h2nexus",
+  "gigahost",
+  "serverspace",
   "manual",
 ] as const;
 export const infraBillingProviderKindSchema = z.enum(infraBillingProviderKinds);

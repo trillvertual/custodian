@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import { testDatabase } from "./database.ts";
 import { migrate, type Database } from "../apps/server/src/db.ts";
 import { buildApp } from "../apps/server/src/app.ts";
 import {
+  fetchInfraBillingSnapshot,
   isBlockedIntegrationIp,
   mapRecordToProviderCredentials,
+  pinnedHttpRequest,
   validateInfraBillingBaseUrl,
 } from "../apps/server/src/infra-billing.ts";
 import { rotateVaultKeys } from "../apps/web/src/lib/rotation.ts";
@@ -28,6 +31,8 @@ import {
   deriveLoginSecret,
   encode,
   encryptJson,
+  normalizeInfraBillingBaseUrl,
+  normalizeInfraBillingToken,
   openApiTokenVaultKey,
   openInfraBillingConfig,
   parseApiToken,
@@ -65,7 +70,9 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
 
   const mockState = {
     expectedBearer: "SYNTHETIC-INFRA-BILLING-TOKEN",
-    redirectNext: false,
+    forceMode: "none" as
+      "none" | "redirect" | "https-upgrade" | "html" | "gzip",
+    lastUserAgent: "",
     patchedAccounts: [] as { uuid: string; body: Record<string, unknown> }[],
     createdProviders: [] as Record<string, unknown>[],
     syncedAccounts: [] as string[],
@@ -113,12 +120,24 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     process.env.ALLOW_PRIVATE_INTEGRATION_URLS = "true";
 
     mockServer = createServer((req, res) => {
-      if (mockState.redirectNext) {
-        mockState.redirectNext = false;
+      mockState.lastUserAgent = String(req.headers["user-agent"] ?? "");
+      if (mockState.forceMode === "redirect") {
         res.writeHead(302, {
           Location: "http://169.254.169.254/latest/meta-data",
         });
         res.end();
+        return;
+      }
+      if (mockState.forceMode === "https-upgrade") {
+        res.writeHead(301, {
+          Location: `https://${req.headers.host}${req.url}`,
+        });
+        res.end();
+        return;
+      }
+      if (mockState.forceMode === "html") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end("<!doctype html><html><body>Login required</body></html>");
         return;
       }
 
@@ -141,54 +160,58 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
         res.setHeader("content-type", "application/json");
 
         if (req.method === "GET" && url === "/api/providers") {
-          res.end(
-            JSON.stringify([
-              {
-                uuid: "00000000-0000-0000-0000-000000000101",
-                name: "Hetzner Prod",
-                kind: "hetzner",
-                loginUrl: "https://console.hetzner.cloud",
-                servicesCount: 2,
-                balances: [{ amount: "14.50", currency: "EUR" }],
-                accounts: [
-                  {
-                    uuid: "00000000-0000-0000-0000-000000000201",
-                    providerUuid: "00000000-0000-0000-0000-000000000101",
-                    label: "Main",
-                    isEnabled: true,
-                    isPostpaid: false,
-                    balance: "14.50",
-                    balanceCurrency: "EUR",
-                    lastSyncAt: "2026-12-08T10:00:00.000Z",
-                    lastSyncError: null,
-                    servicesCount: 2,
-                  },
-                ],
-              },
-              {
-                uuid: "00000000-0000-0000-0000-000000000102",
-                name: "Cloudflare Edge",
-                kind: "cloudflare",
-                loginUrl: "https://dash.cloudflare.com",
-                servicesCount: 1,
-                balances: [],
-                accounts: [
-                  {
-                    uuid: "00000000-0000-0000-0000-000000000202",
-                    providerUuid: "00000000-0000-0000-0000-000000000102",
-                    label: "DNS",
-                    isEnabled: true,
-                    isPostpaid: true,
-                    balance: null,
-                    balanceCurrency: null,
-                    lastSyncAt: "2026-12-08T09:00:00.000Z",
-                    lastSyncError: "Token expired (401)",
-                    servicesCount: 1,
-                  },
-                ],
-              },
-            ]),
-          );
+          const payload = JSON.stringify([
+            {
+              uuid: "00000000-0000-0000-0000-000000000101",
+              name: "Hetzner Prod",
+              kind: "hetzner",
+              loginUrl: "https://console.hetzner.cloud",
+              servicesCount: 2,
+              balances: [{ amount: "14.50", currency: "EUR" }],
+              accounts: [
+                {
+                  uuid: "00000000-0000-0000-0000-000000000201",
+                  providerUuid: "00000000-0000-0000-0000-000000000101",
+                  label: "Main",
+                  isEnabled: true,
+                  isPostpaid: false,
+                  balance: "14.50",
+                  balanceCurrency: "EUR",
+                  lastSyncAt: "2026-12-08T10:00:00.000Z",
+                  lastSyncError: null,
+                  servicesCount: 2,
+                },
+              ],
+            },
+            {
+              uuid: "00000000-0000-0000-0000-000000000102",
+              name: "Cloudflare Edge",
+              kind: "cloudflare",
+              loginUrl: "https://dash.cloudflare.com",
+              servicesCount: 1,
+              balances: [],
+              accounts: [
+                {
+                  uuid: "00000000-0000-0000-0000-000000000202",
+                  providerUuid: "00000000-0000-0000-0000-000000000102",
+                  label: "DNS",
+                  isEnabled: true,
+                  isPostpaid: true,
+                  balance: null,
+                  balanceCurrency: null,
+                  lastSyncAt: "2026-12-08T09:00:00.000Z",
+                  lastSyncError: "Token expired (401)",
+                  servicesCount: 1,
+                },
+              ],
+            },
+          ]);
+          if (mockState.forceMode === "gzip") {
+            res.setHeader("content-encoding", "gzip");
+            res.end(gzipSync(Buffer.from(payload, "utf8")));
+            return;
+          }
+          res.end(payload);
           return;
         }
 
@@ -600,6 +623,168 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
         "manual",
       ),
     ).toThrow(/manual/);
+
+    // 0.65.0–0.69.0 connectors: vkcloud (password-based + projectId/pid), serverspace, ishosting, gigahost, ultahost, h2nexus
+    expect(
+      mapRecordToProviderCredentials(
+        {
+          url: "https://mcs.mail.ru",
+          username: "ops@example.com",
+          secret: "SYNTHETIC-VK-PASS",
+          totp: null,
+          fields: [
+            { name: "Project ID", value: "vk-proj-123", secret: false },
+            { name: "PID", value: "mcs123456", secret: false },
+          ],
+        },
+        "vkcloud",
+      ),
+    ).toEqual({
+      username: "ops@example.com",
+      password: "SYNTHETIC-VK-PASS",
+      accountId: "vk-proj-123",
+      projectName: "mcs123456",
+    });
+
+    // Cabinet login URLs must not be forwarded as API baseUrl unless allowlisted for the connector.
+    expect(
+      mapRecordToProviderCredentials(
+        {
+          url: "https://vdsina.ru",
+          username: "",
+          secret: "SYNTHETIC-VDSINA-TOKEN",
+          totp: null,
+          fields: [],
+        },
+        "vdsina",
+      ),
+    ).toEqual({ token: "SYNTHETIC-VDSINA-TOKEN" });
+
+    expect(
+      mapRecordToProviderCredentials(
+        {
+          url: "https://my.ishosting.io/dashboard",
+          username: "",
+          secret: "SYNTHETIC-ISH-TOKEN",
+          totp: null,
+          fields: [],
+        },
+        "ishosting",
+      ),
+    ).toEqual({
+      token: "SYNTHETIC-ISH-TOKEN",
+      baseUrl: "https://my.ishosting.io",
+    });
+
+    expect(
+      mapRecordToProviderCredentials(
+        {
+          url: "https://api.serverspace.ru",
+          username: "",
+          secret: "SYNTHETIC-SS-TOKEN",
+          totp: null,
+          fields: [],
+        },
+        "serverspace",
+      ),
+    ).toEqual({
+      token: "SYNTHETIC-SS-TOKEN",
+      baseUrl: "https://api.serverspace.ru",
+    });
+
+    for (const kind of ["gigahost", "ultahost", "h2nexus"] as const) {
+      expect(
+        mapRecordToProviderCredentials(
+          {
+            url: "",
+            username: "",
+            secret: `SYNTHETIC-${kind}-KEY`,
+            totp: null,
+            fields: [],
+          },
+          kind,
+        ),
+      ).toEqual({ token: `SYNTHETIC-${kind}-KEY` });
+    }
+  });
+
+  it("normalizes /api URLs and Bearer prefixes, handles gzip/HTML/HTTPS redirects, and falls back across pinned addresses", async () => {
+    expect(
+      normalizeInfraBillingBaseUrl("https://billing.example.com/api/"),
+    ).toBe("https://billing.example.com");
+    expect(
+      normalizeInfraBillingBaseUrl("https://example.com/billing/API"),
+    ).toBe("https://example.com/billing");
+    expect(normalizeInfraBillingBaseUrl("http://api:3000/")).toBe(
+      "http://api:3000",
+    );
+    expect(normalizeInfraBillingToken("  Bearer ib_test_token  ")).toBe(
+      "ib_test_token",
+    );
+    expect(normalizeInfraBillingToken("ib_test_token")).toBe("ib_test_token");
+
+    // Connecting with trailing /api and accidental "Bearer " prefix succeeds and sends User-Agent.
+    mockState.forceMode = "gzip";
+    try {
+      const snap = await fetchInfraBillingSnapshot({
+        baseUrl: `${mockBillingUrl}/api/`,
+        apiToken: `Bearer ${mockState.expectedBearer}`,
+      });
+      expect(snap.baseUrl).toBe(mockBillingUrl);
+      expect(snap.summary.providersCount).toBe(2);
+      expect(mockState.lastUserAgent).toMatch(/^Custodian\//);
+    } finally {
+      mockState.forceMode = "none";
+    }
+
+    // Non-JSON 200 HTML response fails loudly instead of returning an empty snapshot.
+    mockState.forceMode = "html";
+    try {
+      await expect(
+        fetchInfraBillingSnapshot({
+          baseUrl: mockBillingUrl,
+          apiToken: mockState.expectedBearer,
+        }),
+      ).rejects.toThrow(/вернул не JSON/);
+    } finally {
+      mockState.forceMode = "none";
+    }
+
+    // Same-host HTTP -> HTTPS redirect reports a clear HTTPS hint.
+    mockState.forceMode = "https-upgrade";
+    try {
+      await expect(
+        fetchInfraBillingSnapshot({
+          baseUrl: mockBillingUrl,
+          apiToken: mockState.expectedBearer,
+        }),
+      ).rejects.toThrow(/https:\/\//);
+    } finally {
+      mockState.forceMode = "none";
+    }
+
+    // Multi-address pinned lookup falls back from an unreachable IPv6 entry to a reachable IPv4 address.
+    const parsedMock = new URL(`${mockBillingUrl}/api/providers`);
+    const fallbackRes = await pinnedHttpRequest(
+      parsedMock,
+      {
+        baseUrl: mockBillingUrl,
+        host: "billing.test",
+        addresses: [
+          { address: "2001:db8::1", family: 6 },
+          { address: "127.0.0.1", family: 4 },
+        ],
+      },
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: `Bearer ${mockState.expectedBearer}`,
+        },
+      },
+    );
+    expect(fallbackRes.statusCode).toBe(200);
+    expect(JSON.parse(fallbackRes.text)).toHaveLength(2);
   });
 
   it("allows both owner and active admin to manage API tokens and stores zero plaintext keys in DB", async () => {
@@ -976,14 +1161,19 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     };
 
     // Verify HTTP redirects from infra-billing are blocked (redirect: "error").
-    mockState.redirectNext = true;
-    const redirectSnap = await sessionSend(
-      "/integrations/infra-billing/snapshot",
-      "POST",
-      undefined,
-      "owner",
-      integrationHeaders,
-    );
+    mockState.forceMode = "redirect";
+    let redirectSnap: Awaited<ReturnType<typeof sessionSend>>;
+    try {
+      redirectSnap = await sessionSend(
+        "/integrations/infra-billing/snapshot",
+        "POST",
+        undefined,
+        "owner",
+        integrationHeaders,
+      );
+    } finally {
+      mockState.forceMode = "none";
+    }
     expect(redirectSnap.statusCode).toBe(502);
 
     // Normal snapshot succeeds and maps attention counts & service IP address.
