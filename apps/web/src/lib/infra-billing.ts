@@ -3,10 +3,12 @@ import {
   deriveInfraBillingKey,
   encode,
   erase,
+  infraBillingConfigSchema,
   infraBillingProviderKindSchema,
+  normalizeInfraBillingBaseUrl,
+  normalizeInfraBillingToken,
   openInfraBillingConfig,
   sealInfraBillingConfig,
-  stripTrailingSlashes,
   type DecryptedRecord,
   type Encrypted,
   type InfraBillingConfig,
@@ -131,6 +133,11 @@ export const providerKindLabels: Record<InfraBillingProviderKind, string> = {
   aws: "AWS",
   googlecloud: "Google Cloud",
   cloudru: "Cloud.ru",
+  vkcloud: "VK Cloud",
+  ultahost: "UltaHost",
+  h2nexus: "H2NEXUS",
+  gigahost: "Gigahost",
+  serverspace: "Serverspace",
   manual: "Вручную (без API)",
 };
 
@@ -144,11 +151,13 @@ export const billingPeriodLabels: Record<string, string> = {
   yearly: "/ год",
   biennial: "/ 2 года",
   triennial: "/ 3 года",
+  onetime: "разово",
   one_time: "разово",
 };
 
 const PASSWORD_PROVIDER_KINDS = new Set<string>([
   "selectel",
+  "vkcloud",
   "hostvds",
   "billmgr",
   "hostbill",
@@ -705,10 +714,23 @@ export function useInfraBilling(store: VaultStore) {
       if (!currentKeys || !session) {
         throw new Error("Хранилище заблокировано.");
       }
-      const cleanConfig: InfraBillingConfig = {
-        baseUrl: stripTrailingSlashes(baseUrl.trim()),
-        apiToken: apiToken.trim(),
-      };
+      const normalizedUrl = normalizeInfraBillingBaseUrl(baseUrl);
+      const normalizedToken = normalizeInfraBillingToken(apiToken);
+      const validated = infraBillingConfigSchema.safeParse({
+        baseUrl: normalizedUrl,
+        apiToken: normalizedToken,
+      });
+      if (!validated.success) {
+        const hasUrlIssue = validated.error.issues.some(
+          (i) => i.path[0] === "baseUrl",
+        );
+        throw new Error(
+          hasUrlIssue
+            ? "Укажите корректный адрес infra-billing с https:// или http:// (например, https://billing.example.com)."
+            : "Укажите корректный API-токен infra-billing.",
+        );
+      }
+      const cleanConfig: InfraBillingConfig = validated.data;
       const previousStored = storedBoxRef.current;
       const box = sealInfraBillingConfig(
         cleanConfig,

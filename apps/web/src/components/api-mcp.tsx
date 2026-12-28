@@ -701,6 +701,7 @@ export function ApiMcpPage({
             disabled={savingBilling}
             maxLength={500}
             placeholder="https://billing.example.com"
+            hint="Базовый URL панели без /api. Для локальных и Docker-адресов включите ALLOW_PRIVATE_INTEGRATION_URLS=true в .env."
             required
             onChange={(e) => setBillingUrl(e.target.value)}
           />

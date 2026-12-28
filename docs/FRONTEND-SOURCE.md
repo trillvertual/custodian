@@ -1,6 +1,6 @@
 # Основа frontend
 
-Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/9814c5e2c4bf791f7a008ea420a5275ee0fe9e73), commit `9814c5e2c4bf791f7a008ea420a5275ee0fe9e73`, версия source `0.64.0` (изначальная база — `0.48.0`, `9a91a11d0ab662908e6ee9488797a9569aa2be43`).
+Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/d4e9067fb02c31ef120e6194cd610b72ccd7fdca), commit `d4e9067fb02c31ef120e6194cd610b72ccd7fdca`, версия source `0.69.0` (изначальная база — `0.48.0`, `9a91a11d0ab662908e6ee9488797a9569aa2be43`).
 
 [infra-billing-source.json](infra-billing-source.json) фиксирует исходные пути, целевые файлы и SHA-256 исходников до адаптации. Форматирование приведено к Prettier проекта.
 

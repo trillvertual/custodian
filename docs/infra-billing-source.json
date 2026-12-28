@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/mishkatik/infra-billing",
-  "commit": "9814c5e2c4bf791f7a008ea420a5275ee0fe9e73",
+  "commit": "d4e9067fb02c31ef120e6194cd610b72ccd7fdca",
   "files": [
     {
       "source": "apps/frontend/src/components/ui/button.tsx",
@@ -45,7 +45,7 @@
     {
       "source": "apps/frontend/src/index.css",
       "target": "apps/web/src/infra-theme.css",
-      "sourceSha256": "a94eb6e3d26752061e47d9aa5a83c789d5bdea0d29354e23e91a00e55be4bb98"
+      "sourceSha256": "98cc296822913b86986797c997645428f33609f5175c52d3673b3fb2263c2133"
     },
     {
       "source": "apps/frontend/src/mobile.css",
@@ -124,7 +124,7 @@
     {
       "source": "apps/frontend/src/components/ui/tooltip.tsx",
       "target": "apps/web/src/components/ui/tooltip.tsx",
-      "sourceSha256": "cf43d675ccefbf9bddb41a55ee9e8abc2afcdabeef63d45aa0e5954d7a9172a1"
+      "sourceSha256": "5ef3c63fe4a1aa3e75f429c0ac93edd8699ba7de5c9c6e2d959a736d102a4696"
     },
     {
       "source": "apps/frontend/src/components/ui/checkbox.tsx",

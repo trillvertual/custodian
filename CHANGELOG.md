@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-28
+
+- Исправлены проблемы подключения Custodian к API `infra-billing` в production и Docker:
+  - DNS-pinning сохраняет все проверенные IPv4/IPv6-адреса (с приоритетом IPv4 и включённым Happy Eyeballs `autoSelectFamily`), устраняя сбой `ENETUNREACH` на dual-stack и Cloudflare-доменах из IPv4-only Docker-контейнеров.
+  - В исходящие запросы добавлены заголовок `User-Agent: Custodian/<version>`, явный TLS SNI `servername` и `Accept-Encoding: identity` с безопасной распаковкой `gzip`/`deflate`/`br` (в пределах лимита 2 МиБ).
+  - Нормализуются случайный суффикс `/api` в адресе панели (`https://billing.example.com/api` -> `https://billing.example.com`) и префикс `Bearer ` в поле API-токена; отклоняются не-JSON ответы `2xx` (например, HTML-страница авторизации прокси или SPA fallback) вместо ложного пустого снимка.
+  - Диагностика ошибок стала предметной: разделяются HTTP->HTTPS редирект, таймаут, `ECONNREFUSED`, `ENETUNREACH`, ошибки TLS-сертификата и блокировка приватной/локальной сети с подсказкой про `ALLOW_PRIVATE_INTEGRATION_URLS=true` (переменная добавлена в `.env.example` и принимает пустое значение без падения старта).
+- Синхронизирована совместимость с [`mishkatik/infra-billing`](https://github.com/mishkatik/infra-billing) до версии `0.69.0` (`d4e9067`): добавлены коннекторы `vkcloud`, `gigahost`, `serverspace`, `ultahost`, `h2nexus`, поддержка настраиваемого `baseUrl` для `ishosting` и `serverspace` с защитой от отправки URL веб-кабинета вместо allowlist API-URL, отображение периода `onetime`, а также UI-правки (`infra-theme.css` и читаемость выделения текста в `tooltip.tsx`).
+- Закрыты уязвимости безопасности и включены обновления зависимостей и GitHub Actions (Dependabot #90, #92, #93, #95, #96, #98): `fastify` 5.12.10 (закрывает 3 HIGH Snyk CVE), `semver` 7.8.6 (закрывает `CVE-2026-137201`), пересборка `node:22-alpine` с пропатченным BusyBox (закрывает `CVE-2026-124747`), `github/codeql-action` 4.39.6, `@simplewebauthn/browser` 14.2.0, `@simplewebauthn/server` 14.2.1, `@fastify/cookie` 11.1.6, `@fastify/rate-limit` 11.3.1, `jose` 6.3.1, `@noble/hashes` 2.5.1, `vite` 8.4.6, `@vitejs/plugin-react` 6.4.0, `typescript` 7.1.2, `@playwright/test` 1.66.1, `@electric-sql/pglite` 0.6.4, `@testing-library/user-event` 14.6.15, `@types/node` 22.20.8, `jsdom` 31.3.0, `prettier` 3.10.3, `lucide-react` 1.96.0, `@tabler/icons-react` 3.62.0, `eslint` 10.17.0 и `typescript-eslint` 8.77.0. Пакеты `@radix-ui/*` закреплены до исправления апстрим-ошибки cross-realm `EventTarget` в `@radix-ui/utils` 0.0.5–0.0.8 под `jsdom` (PR #97).
+
 ## [0.6.1] - 2026-12-11
 
 - Контейнерный runtime-слой `Dockerfile` переведён с `node:22-bookworm-slim` на минимальный `node:22-alpine` с `apk upgrade --no-cache` и удалением пакетных менеджеров, что устраняет ~100 OS-CVE Debian Bookworm (включая `HIGH CVE-2026-136270` в `glibc 2.36`); в `compose.yaml` обновлён fallback-тег `CUSTODIAN_IMAGE`.
