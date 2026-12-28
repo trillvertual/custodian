@@ -78,6 +78,18 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     syncedAccounts: [] as string[],
   };
 
+  async function withForceMode<T>(
+    mode: typeof mockState.forceMode,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    mockState.forceMode = mode;
+    try {
+      return await fn();
+    } finally {
+      mockState.forceMode = "none";
+    }
+  }
+
   async function sessionSend(
     path: string,
     method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
@@ -724,8 +736,7 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     expect(normalizeInfraBillingToken("ib_test_token")).toBe("ib_test_token");
 
     // Connecting with trailing /api and accidental "Bearer " prefix succeeds and sends User-Agent.
-    mockState.forceMode = "gzip";
-    try {
+    await withForceMode("gzip", async () => {
       const snap = await fetchInfraBillingSnapshot({
         baseUrl: `${mockBillingUrl}/api/`,
         apiToken: `Bearer ${mockState.expectedBearer}`,
@@ -733,35 +744,27 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
       expect(snap.baseUrl).toBe(mockBillingUrl);
       expect(snap.summary.providersCount).toBe(2);
       expect(mockState.lastUserAgent).toMatch(/^Custodian\//);
-    } finally {
-      mockState.forceMode = "none";
-    }
+    });
 
     // Non-JSON 200 HTML response fails loudly instead of returning an empty snapshot.
-    mockState.forceMode = "html";
-    try {
+    await withForceMode("html", async () => {
       await expect(
         fetchInfraBillingSnapshot({
           baseUrl: mockBillingUrl,
           apiToken: mockState.expectedBearer,
         }),
       ).rejects.toThrow(/вернул не JSON/);
-    } finally {
-      mockState.forceMode = "none";
-    }
+    });
 
     // Same-host HTTP -> HTTPS redirect reports a clear HTTPS hint.
-    mockState.forceMode = "https-upgrade";
-    try {
+    await withForceMode("https-upgrade", async () => {
       await expect(
         fetchInfraBillingSnapshot({
           baseUrl: mockBillingUrl,
           apiToken: mockState.expectedBearer,
         }),
       ).rejects.toThrow(/https:\/\//);
-    } finally {
-      mockState.forceMode = "none";
-    }
+    });
 
     // Multi-address pinned lookup falls back from an unreachable IPv6 entry to a reachable IPv4 address.
     const parsedMock = new URL(`${mockBillingUrl}/api/providers`);
@@ -1161,19 +1164,15 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
     };
 
     // Verify HTTP redirects from infra-billing are blocked (redirect: "error").
-    mockState.forceMode = "redirect";
-    let redirectSnap: Awaited<ReturnType<typeof sessionSend>>;
-    try {
-      redirectSnap = await sessionSend(
+    const redirectSnap = await withForceMode("redirect", () =>
+      sessionSend(
         "/integrations/infra-billing/snapshot",
         "POST",
         undefined,
         "owner",
         integrationHeaders,
-      );
-    } finally {
-      mockState.forceMode = "none";
-    }
+      ),
+    );
     expect(redirectSnap.statusCode).toBe(502);
 
     // Normal snapshot succeeds and maps attention counts & service IP address.
