@@ -8,7 +8,7 @@
     "build": "vite build && tsx ../../scripts/compress-web.ts"
   },
   "dependencies": {
-    "@fontsource/golos-text": "^5.3.1",
+    "@fontsource/golos-text": "^6.0.0",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@radix-ui/react-alert-dialog": "1.2.1",
     "@radix-ui/react-checkbox": "1.4.4",
