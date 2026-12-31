@@ -7,6 +7,6 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": { target: "http://127.0.0.1:3001", changeOrigin: false } },
   },
-  build: { target: "es2022", sourcemap: false },
+  build: { target: "es2022", sourcemap: false, assetsInlineLimit: 0 },
   optimizeDeps: { exclude: ["libsodium-wrappers-sumo"] },
 });

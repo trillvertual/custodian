@@ -459,7 +459,9 @@ test("CSV import previews duplicates and uses encrypted atomic batches; selectio
     .getByRole("button", { name: "Применить (2)", exact: true })
     .click();
   await expect(bulk).toBeHidden();
-  await expect(page.getByText("Выбрано: 0", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Массовые действия" }),
+  ).toBeHidden();
   await page
     .getByRole("checkbox", {
       name: "Выбрать все показанные записи",

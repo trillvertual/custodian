@@ -64,6 +64,7 @@ export const infraBillingProviderKinds = [
   "vkcloud",
   "ultahost",
   "h2nexus",
+  "senko",
   "gigahost",
   "serverspace",
   "manual",

@@ -40,7 +40,6 @@ const PASSWORD_BASED_KINDS = new Set<string>([
   "hostbill",
   "beget",
   "doubleservers",
-  "tubehosting",
 ]);
 
 const ALLOWED_CONNECTOR_BASE_URLS: Partial<Record<string, readonly string[]>> =

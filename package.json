@@ -1,6 +1,6 @@
 {
   "name": "custodian",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -50,7 +50,7 @@
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
@@ -62,7 +62,7 @@
   },
   "overrides": {
     "@fastify/static": {
-      "glob": "^14.0.7"
+      "glob": "^15.0.20"
     }
   }
 }

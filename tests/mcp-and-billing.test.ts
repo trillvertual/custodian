@@ -704,7 +704,13 @@ describe("MCP server, zero-knowledge API tokens, and infra-billing integration",
       baseUrl: "https://api.serverspace.ru",
     });
 
-    for (const kind of ["gigahost", "ultahost", "h2nexus"] as const) {
+    for (const kind of [
+      "gigahost",
+      "ultahost",
+      "h2nexus",
+      "senko",
+      "tubehosting",
+    ] as const) {
       expect(
         mapRecordToProviderCredentials(
           {

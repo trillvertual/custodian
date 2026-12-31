@@ -136,6 +136,7 @@ export const providerKindLabels: Record<InfraBillingProviderKind, string> = {
   vkcloud: "VK Cloud",
   ultahost: "UltaHost",
   h2nexus: "H2NEXUS",
+  senko: "Senko Digital",
   gigahost: "Gigahost",
   serverspace: "Serverspace",
   manual: "Вручную (без API)",
@@ -163,7 +164,6 @@ const PASSWORD_PROVIDER_KINDS = new Set<string>([
   "hostbill",
   "beget",
   "doubleservers",
-  "tubehosting",
 ]);
 
 function coerceProviderKind(raw: string): InfraBillingProviderKind | undefined {

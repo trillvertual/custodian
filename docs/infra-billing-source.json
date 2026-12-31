@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/mishkatik/infra-billing",
-  "commit": "d4e9067fb02c31ef120e6194cd610b72ccd7fdca",
+  "commit": "ddd7321b0d5e4f758957d74df68b407e5e5145e2",
   "files": [
     {
       "source": "apps/frontend/src/components/ui/button.tsx",
@@ -94,9 +94,15 @@
     },
     {
       "source": "apps/frontend/src/pages/services/ServicesTable.tsx",
-      "target": "apps/web/src/App.tsx",
+      "target": "apps/web/src/components/records-table.tsx",
       "adaptation": "domain-specific adaptation",
-      "sourceSha256": "b2c2fda8982cb35f9a3cb9f896f4cc8b6405e59bf323a8fda62d2511eeecc23f"
+      "sourceSha256": "27cfe8ef8aede3f0e033ddb8aeb9349a2c4a5ee53be79d389b1a9493add43b90"
+    },
+    {
+      "source": "apps/frontend/src/pages/services/ServicesBulkBar.tsx",
+      "target": "apps/web/src/components/records-table.tsx",
+      "adaptation": "domain-specific adaptation",
+      "sourceSha256": "b332a58cbe5c2d4de136563ddb37e5fd0a5784813d3bdaceaa2955058a42b8a0"
     },
     {
       "source": "apps/frontend/src/components/RwpPromo.tsx",
@@ -129,7 +135,7 @@
     {
       "source": "apps/frontend/src/components/ui/checkbox.tsx",
       "target": "apps/web/src/components/ui/checkbox.tsx",
-      "sourceSha256": "9c5462ca9b0ccd649ac196e1449da808cf17fdf20d4f2380b00f9b8e62a101b1"
+      "sourceSha256": "3e7b27e3ee43f7d7739f3760c52653ce453af05e5ecf706c69d56899e2681fef"
     },
     {
       "source": "apps/frontend/src/components/ink/InkGlyph.tsx",
