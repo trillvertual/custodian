@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-31
+
+- Синхронизированы UI-обновления и коннекторы [`mishkatik/infra-billing`](https://github.com/mishkatik/infra-billing) до версии `0.72.0` (`ddd7321`):
+  - В тёмной теме (`styles.css`) активирована холодная графитовая палитра поверхностей из `infra-billing` (`0.65.0`, `hsl(220 ...)`) с сохранением фирменных акцентов Custodian и контраста WCAG AA.
+  - Обновлён `Checkbox` (`ui/checkbox.tsx`): добавлен индикатор частичного выбора (`MinusIcon` для `data-[state=indeterminate]`).
+  - В таблице записей (`records-table.tsx`) перенесена плавающая панель массовых действий внизу экрана (`ServicesBulkBar`, `0.71.0`), появляющаяся только при выборе записей, и увеличена кликабельная область ячейки чекбокса (чтобы промах рядом с галочкой не открывал карточку записи).
+  - Добавлен коннектор `senko` (Senko Digital, `0.70.0` – всего 41 тип провайдера), а `tubehosting` переведён на авторизацию по API-ключу (`token`, `0.72.0`).
+- Закрыты алерт безопасности Dependabot #13 (`minimatch` 11.0.31 в `tools/lint`) и 2 moderate CVE в `glob` (override `^15.0.20` для `@fastify/static`), включены все 5 обновлений Dependabot (#100–#104): `github/codeql-action` 4.39.7, `libsodium-wrappers-sumo` 0.9.0, `@fontsource/golos-text` 6.0.1, `@fontsource/ibm-plex-mono` 6.0.2, `typescript-eslint` 8.79.0 в `tools/lint`, а также `lucide-react` 1.98.0, `@tabler/icons-react` 3.65.0 и `tsx` 4.23.18.
+- В `apps/web/vite.config.ts` задан `assetsInlineLimit: 0`, чтобы мелкие подмножества шрифтов `@fontsource/*` v6 всегда отдавались как файлы `/assets/*.woff2` без `data:` URI и не нарушали строгий CSP `font-src 'self'`.
+
 ## [0.6.2] - 2026-12-28
 
 - Исправлены проблемы подключения Custodian к API `infra-billing` в production и Docker:

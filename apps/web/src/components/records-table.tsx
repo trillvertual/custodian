@@ -89,26 +89,6 @@ export function RecordsTable({
               Черновики
             </Button>
           </div>
-          <div className="vault-tools-group">
-            <span className="muted">Выбрано: {selectedRows.length}</span>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!someSelected}
-              onClick={() => onOpenBulk(selectedRows.map((r) => r.id))}
-            >
-              Изменить выбранные
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Снять выбор записей"
-              disabled={!selection.size}
-              onClick={() => onSelectionChange(new Set())}
-            >
-              <X size={16} />
-            </Button>
-          </div>
         </div>
       )}
       <Card className="records-card gap-0 overflow-hidden py-0">
@@ -179,21 +159,28 @@ export function RecordsTable({
               >
                 {filter !== "trash" && (
                   <TableCell
-                    className="selection-column"
+                    className="selection-column-cell"
                     onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
                   >
-                    <Checkbox
-                      aria-label={`Выбрать ${r.data.title}`}
-                      checked={selection.has(r.id)}
-                      onCheckedChange={(checked) =>
-                        onSelectionChange((previous) => {
-                          const next = new Set(previous);
-                          if (checked === true) next.add(r.id);
-                          else next.delete(r.id);
-                          return next;
-                        })
-                      }
-                    />
+                    <label
+                      htmlFor={`select-record-${r.id}`}
+                      className="selection-hit"
+                    >
+                      <Checkbox
+                        id={`select-record-${r.id}`}
+                        aria-label={`Выбрать ${r.data.title}`}
+                        checked={selection.has(r.id)}
+                        onCheckedChange={(checked) =>
+                          onSelectionChange((previous) => {
+                            const next = new Set(previous);
+                            if (checked === true) next.add(r.id);
+                            else next.delete(r.id);
+                            return next;
+                          })
+                        }
+                      />
+                    </label>
                   </TableCell>
                 )}
                 <TableCell className="pl-6">
@@ -291,6 +278,34 @@ export function RecordsTable({
       <div className="records-footer text-[13px] text-ink-2">
         {rows.length} из {totalCount} записей
       </div>
+      {filter !== "trash" && someSelected && (
+        <section
+          aria-label="Массовые действия"
+          className="bulk-bar sticky bottom-4 z-10 mx-auto mt-4 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-xl bg-popover p-2 pl-4 shadow-md"
+        >
+          <span
+            aria-live="polite"
+            className="mr-2 flex items-center gap-2 text-sm text-ink-2"
+          >
+            Выбрано: {selectedRows.length}
+          </span>
+          <Button
+            size="sm"
+            disabled={toolsDisabled}
+            onClick={() => onOpenBulk(selectedRows.map((r) => r.id))}
+          >
+            Изменить выбранные
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Снять выбор записей"
+            onClick={() => onSelectionChange(new Set())}
+          >
+            <X size={16} />
+          </Button>
+        </section>
+      )}
     </>
   );
 }

@@ -1,6 +1,6 @@
 # Основа frontend
 
-Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/d4e9067fb02c31ef120e6194cd610b72ccd7fdca), commit `d4e9067fb02c31ef120e6194cd610b72ccd7fdca`, версия source `0.69.0` (изначальная база — `0.48.0`, `9a91a11d0ab662908e6ee9488797a9569aa2be43`).
+Интерфейс перенесён из [mishkatik/infra-billing](https://github.com/mishkatik/infra-billing/tree/ddd7321b0d5e4f758957d74df68b407e5e5145e2), commit `ddd7321b0d5e4f758957d74df68b407e5e5145e2`, версия source `0.72.0` (изначальная база — `0.48.0`, `9a91a11d0ab662908e6ee9488797a9569aa2be43`).
 
 [infra-billing-source.json](infra-billing-source.json) фиксирует исходные пути, целевые файлы и SHA-256 исходников до адаптации. Форматирование приведено к Prettier проекта.
 
@@ -14,7 +14,7 @@
 
 В карточке записи название и действия собраны в шапке, значения выровнены, папка и теги сгруппированы, действие корзины подписано. Тип записи выбирается через source Select. Папки и теги используют поисковый Popover с созданием вариантов и удалением выбранных тегов. Checkbox и подсказки кнопок используют source Radix primitives; сообщения валидации форм выводятся в интерфейсе. Подсказки поддерживают hover и фокус, списки - клавиатуру, touch и Escape с возвратом фокуса. Всплывающие элементы используют действующие цвета и motion tokens Custodian.
 
-Шрифты source: Golos Text 400/500 и IBM Plex Mono 400, поставляются локально через Fontsource. Базовые light/dark tokens, размеры и слабые shadows находятся в `apps/web/src/infra-theme.css`. Согласованная палитра #790D16 / #E5D3AF / #F5EFE1 / #AEC4D4 адаптирована отдельным слоем `styles.css`: бордовые действия в light, кремовый canvas, светлая поверхность sidebar/card, бежевые действия в dark, синий активный пункт. Геометрия и типографика следуют source.
+Шрифты source: Golos Text 400/500 и IBM Plex Mono 400, поставляются локально через Fontsource. Базовые light/dark tokens, размеры и слабые shadows находятся в `apps/web/src/infra-theme.css`. Согласованная палитра #790D16 / #E5D3AF / #F5EFE1 / #AEC4D4 адаптирована отдельным слоем `styles.css`: бордовые действия в light, кремовый canvas, светлая поверхность sidebar/card, холодные графитовые поверхности source (`0.65.0`) с бежевыми действиями и синим активным пунктом в dark. Геометрия, индикатор частичного выбора `checkbox` и плавающая панель массовых действий (`ServicesBulkBar`, `0.71.0`) следуют source.
 
 `components/rwp-promo.tsx`, `ui/popover.tsx` и логотип RWP перенесены из source по отдельному запросу пользователя. Купон расположен в общем sidebar и на экранах входа, настройки и восстановления. Скидка заменена на 10%, промокод на `LAZYBAGEL`; копирование сообщает об успехе только после успешного обращения к clipboard. Тот же промокод указан в README.
 
